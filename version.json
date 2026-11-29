@@ -1,0 +1,6 @@
+{
+  "versionCode": 18,
+  "versionName": "2.7",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=2.7",
+  "notes": "Hardened: encrypted credentials via Android Keystore, hidden address, backups/screenshots off."
+}
