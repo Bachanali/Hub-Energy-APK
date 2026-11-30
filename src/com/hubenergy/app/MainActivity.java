@@ -383,7 +383,7 @@ public class MainActivity extends Activity {
         retryButton.setOnClickListener(v -> attemptLoad());
 
         applyFullscreen();
-        restoreSessionCookie();
+        clearWebHistory();
         configureWebView();
         attemptLoad();
         fadeSplash();
@@ -446,7 +446,8 @@ public class MainActivity extends Activity {
         settings.setGeolocationEnabled(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setUserAgentString(MOBILE_USER_AGENT);
-        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        // Har navigation fresh server se aayegi — koi cached page nahi.
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
 
         webView.setHorizontalScrollBarEnabled(false);
         webView.setVerticalScrollBarEnabled(false);
@@ -503,7 +504,6 @@ public class MainActivity extends Activity {
                 inject(PAGE_JS);
                 inject(EXPORT_HOOK_JS);
                 handler.postDelayed(() -> inject(EXPORT_HOOK_JS), 400L);
-                saveSessionCookie();
             }
 
             @Override
@@ -791,23 +791,24 @@ public class MainActivity extends Activity {
         errorView.setVisibility(View.VISIBLE);
     }
 
-    /** Encrypted backup of the session cookie, restored once at cold start. */
-    private void saveSessionCookie() {
-        String cookies = CookieManager.getInstance().getCookie(TARGET_URL);
-        if (cookies != null && !cookies.isEmpty()) {
-            secure.put(KEY_COOKIES, cookies);
+    /**
+     * Har cold start par purana browsing state mitao: cached pages, back/forward history,
+     * form data, local/session storage aur cookies. Isse hamesha fresh login hota hai —
+     * credentials encrypted store se auto-fill hote hain, purana session nahi.
+     */
+    private void clearWebHistory() {
+        try {
+            webView.clearCache(true);
+            webView.clearHistory();
+            webView.clearFormData();
+            android.webkit.WebStorage.getInstance().deleteAllData();
+            CookieManager cm = CookieManager.getInstance();
+            cm.removeAllCookies(null);
+            cm.flush();
+            secure.remove(KEY_COOKIES);
+        } catch (Exception ignored) {
+            // Best effort: kiosk state clear hona chahiye, crash nahi.
         }
-    }
-
-    private void restoreSessionCookie() {
-        String saved = secure.get(KEY_COOKIES);
-        if (saved == null || saved.isEmpty()) return;
-        CookieManager cm = CookieManager.getInstance();
-        for (String part : saved.split(";")) {
-            String cookie = part.trim();
-            if (cookie.contains("=")) cm.setCookie(TARGET_URL, cookie);
-        }
-        cm.flush();
     }
 
     private boolean isOnline() {
@@ -1250,8 +1251,6 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        saveSessionCookie();
-        CookieManager.getInstance().flush();
         super.onPause();
     }
 

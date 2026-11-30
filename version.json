@@ -1,6 +1,6 @@
 {
-  "versionCode": 18,
-  "versionName": "2.7",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=2.7",
-  "notes": "Hardened: encrypted credentials via Android Keystore, hidden address, backups/screenshots off."
+  "versionCode": 19,
+  "versionName": "2.8",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=2.8",
+  "notes": "Fresh session har launch par: cache, history, storage aur cookies clear; encrypted credentials se auto-login."
 }
