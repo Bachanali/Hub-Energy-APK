@@ -163,16 +163,39 @@ public class MainActivity extends Activity {
                   }, true);
                 }
 
-                if (location.pathname.indexOf('/login') < 0) return;
-                if (u.value || p.value) return;
-                if (!window.HubAppNative.allowAutoLogin()) return;
-                var su = window.HubAppNative.getSavedUsername();
-                var sp = window.HubAppNative.getSavedPassword();
-                if (!su || !sp) return;
-                u.value = su;
-                p.value = sp;
-                window.HubAppNative.markAutoLogin();
-                if (form.requestSubmit) form.requestSubmit(); else form.submit();
+                // Auto-login NAHI hoga. Saved credentials ko click par dropdown
+                // me dikhao; user select kare to dono fields fill ho jayenge.
+                try {
+                  var su = window.HubAppNative.getSavedUsername();
+                  var sp = window.HubAppNative.getSavedPassword();
+                  if (su && sp && !u.__hubCredHooked) {
+                    u.__hubCredHooked = 1;
+                    var wrap = document.createElement('div');
+                    wrap.style.cssText = 'position:absolute;z-index:99999;background:#071B33;border:1px solid #FFC93C;border-radius:8px;padding:6px 10px;cursor:pointer;color:#FFFFFF;font-size:14px;box-shadow:0 4px 12px rgba(0,0,0,.5);display:none;';
+                    wrap.textContent = su;
+                    document.body.appendChild(wrap);
+                    function position() {
+                      var r = u.getBoundingClientRect();
+                      wrap.style.left = (r.left + window.scrollX) + 'px';
+                      wrap.style.top = (r.bottom + window.scrollY + 4) + 'px';
+                      wrap.style.minWidth = r.width + 'px';
+                    }
+                    u.addEventListener('focus', function () {
+                      if (u.value) return;
+                      position();
+                      wrap.style.display = 'block';
+                    });
+                    u.addEventListener('blur', function () { setTimeout(function(){ wrap.style.display='none'; }, 150); });
+                    wrap.addEventListener('mousedown', function (e) {
+                      e.preventDefault();
+                      u.value = su;
+                      p.value = sp;
+                      wrap.style.display = 'none';
+                      u.focus();
+                    });
+                    window.addEventListener('resize', position);
+                  }
+                } catch (e) {}
               } catch (e) {}
             })();
             """;

@@ -1,6 +1,6 @@
 {
-  "versionCode": 19,
-  "versionName": "2.8",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=2.8",
-  "notes": "Fresh session har launch par: cache, history, storage aur cookies clear; encrypted credentials se auto-login."
+  "versionCode": 20,
+  "versionName": "2.9",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=2.9",
+  "notes": "Saved credentials shown as tap-to-fill suggestion on login field; no auto-login. Fresh session every launch."
 }
