@@ -1,6 +1,6 @@
 {
-  "versionCode": 20,
-  "versionName": "2.9",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=2.9",
-  "notes": "Saved credentials shown as tap-to-fill suggestion on login field; no auto-login. Fresh session every launch."
+  "versionCode": 21,
+  "versionName": "3.0",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=3.0",
+  "notes": "Retry robust: WebView hidden during load, cache cleared, error page never shown; blank page fixed."
 }

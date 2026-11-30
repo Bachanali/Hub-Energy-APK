@@ -302,6 +302,7 @@ public class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean errorShown;
     private boolean pageLoaded;
+    private boolean loadFailed;
     private long lastBackPress;
     private long lastAttemptAt = -AUTO_RETRY_GAP_MS;
     private int autoLoginAttempts;
@@ -373,6 +374,7 @@ public class MainActivity extends Activity {
 
     private final Runnable timeoutTask = () -> {
         if (!pageLoaded && !errorShown) {
+            loadFailed = true;
             showError(getString(R.string.error_title), getString(R.string.error_timeout_detail));
         }
     };
@@ -510,15 +512,19 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 pageLoaded = false;
+                loadFailed = false;
                 handler.removeCallbacks(timeoutTask);
-                if (!errorShown) showLoading();
+                if (!errorShown) {
+                    webView.setVisibility(View.GONE);
+                    showLoading();
+                }
                 inject(PAGE_JS);
                 handler.postDelayed(timeoutTask, LOAD_TIMEOUT_MS);
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (errorShown) return;
+                if (errorShown || loadFailed) return;
                 pageLoaded = true;
                 handler.removeCallbacks(timeoutTask);
                 hideLoading(true);
@@ -533,6 +539,8 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView view, WebResourceRequest request,
                                         WebResourceError error) {
                 if (!request.isForMainFrame()) return;
+                loadFailed = true;
+                handler.removeCallbacks(timeoutTask);
                 showError(getString(R.string.error_title), describeError(error.getErrorCode()));
             }
 
@@ -542,6 +550,8 @@ public class MainActivity extends Activity {
                 if (!request.isForMainFrame()) return;
                 int status = response.getStatusCode();
                 if (status >= 400) {
+                    loadFailed = true;
+                    handler.removeCallbacks(timeoutTask);
                     showError(getString(R.string.error_title),
                             getString(R.string.error_http_detail, status));
                 }
@@ -550,7 +560,17 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
+                loadFailed = true;
+                handler.removeCallbacks(timeoutTask);
                 showError(getString(R.string.error_title), getString(R.string.error_secure_detail));
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view,
+                                               android.webkit.RenderProcessGoneDetail detail) {
+                loadFailed = true;
+                showError(getString(R.string.error_title), getString(R.string.error_server_detail));
+                return true;
             }
         });
 
@@ -780,16 +800,13 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- loading / session
 
     private void attemptLoad() {
-        long now = SystemClock.elapsedRealtime();
-        if (now - lastAttemptAt < AUTO_RETRY_GAP_MS) return;
-        lastAttemptAt = now;
-
         boolean wasError = errorShown;
         errorShown = false;
         pageLoaded = false;
+        loadFailed = false;
         handler.removeCallbacks(timeoutTask);
         errorView.setVisibility(View.GONE);
-        webView.setVisibility(View.VISIBLE);
+        webView.setVisibility(View.GONE);
         showLoading();
         if (wasError) loadingStatus.setText(R.string.loading_retry);
 
@@ -799,6 +816,7 @@ public class MainActivity extends Activity {
         }
 
         webView.stopLoading();
+        webView.clearCache(true);
         webView.loadUrl(TARGET_URL);
         handler.postDelayed(timeoutTask, LOAD_TIMEOUT_MS);
     }
@@ -809,6 +827,7 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(timeoutTask);
         hideLoading(false);
         webView.setVisibility(View.GONE);
+        webView.loadUrl("about:blank");
         errorTitle.setText(title);
         errorDetail.setText(detail);
         errorView.setVisibility(View.VISIBLE);
