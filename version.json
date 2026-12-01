@@ -1,6 +1,6 @@
 {
-  "versionCode": 21,
-  "versionName": "3.0",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=3.0",
-  "notes": "Retry robust: WebView hidden during load, cache cleared, error page never shown; blank page fixed."
+  "versionCode": 22,
+  "versionName": "3.1",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=3.1",
+  "notes": "Credentials capture made robust: generic field detection, submit/click/Enter/input paths, tap-to-fill suggestion, diagnostic toast."
 }

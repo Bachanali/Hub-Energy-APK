@@ -147,32 +147,76 @@ public class MainActivity extends Activity {
                 hookLogout();
                 setTimeout(hookLogout, 400);
 
-                // Sign-in page only. Hub Energy login page uses id="u" and id="p".
-                var u = document.getElementById('u');
-                var p = document.getElementById('p');
-                if (!u || !p) return;
-                var form = u.form || p.form || document.querySelector('form');
-                if (!form) return;
+                // Login fields ko generic tarike se dhundo (id/name/type se).
+                function findFields() {
+                  var pw = document.querySelector('input[type="password"]');
+                  if (!pw) return null;
+                  var form = pw.form;
+                  if (!form) {
+                    var n = pw;
+                    while (n && n !== document.body) { if (n.tagName === 'FORM') { form = n; break; } n = n.parentElement; }
+                  }
+                  if (!form) form = document;
+                  var inputs = form.querySelectorAll('input');
+                  var u = null;
+                  for (var i = 0; i < inputs.length; i++) {
+                    var it = inputs[i];
+                    if (it === pw) continue;
+                    var t = (it.type || '').toLowerCase();
+                    if (t === 'password' || t === 'hidden' || t === 'submit' || t === 'button' || t === 'checkbox' || t === 'radio') continue;
+                    u = it;   // last text/email/tel before password
+                  }
+                  if (!u) {
+                    var all = document.querySelectorAll('input');
+                    for (var i = 0; i < all.length; i++) {
+                      var it = all[i];
+                      if (it.type === 'password') continue;
+                      var nm = ((it.name || '') + ' ' + (it.id || '')).toLowerCase();
+                      if (/user|name|login|email|account|mobile/.test(nm)) { u = it; break; }
+                    }
+                  }
+                  if (!u || !pw) return null;
+                  if (!form || form === document) form = u.form || pw.form || document;
+                  return { u: u, p: pw, form: form };
+                }
 
+                var c = findFields();
+                if (!c) return;
+                var u = c.u, p = c.p, form = c.form;
+
+                // Credentials save: form submit, button click, Enter key, aur debounced
+                // input change (JS-based login ke liye) - sab paths cover.
                 if (!form.__hubSaveHooked) {
                   form.__hubSaveHooked = 1;
-                  form.addEventListener('submit', function () {
+                  var saveNow = function () {
                     try {
                       if (u.value && p.value) window.HubAppNative.saveCredentials(u.value, p.value);
                     } catch (e) {}
-                  }, true);
+                  };
+                  var debounced = null;
+                  function scheduleSave() {
+                    if (debounced) clearTimeout(debounced);
+                    debounced = setTimeout(saveNow, 800);
+                  }
+                  form.addEventListener('submit', saveNow, true);
+                  u.addEventListener('input', scheduleSave);
+                  p.addEventListener('input', scheduleSave);
+                  var btns = form.querySelectorAll('button, input[type="submit"], input[type="button"]');
+                  for (var i = 0; i < btns.length; i++) btns[i].addEventListener('click', function () { setTimeout(saveNow, 100); }, true);
+                  u.addEventListener('keydown', function (e) { if (e.key === 'Enter') setTimeout(saveNow, 100); });
+                  p.addEventListener('keydown', function (e) { if (e.key === 'Enter') setTimeout(saveNow, 100); });
                 }
 
-                // Auto-login NAHI hoga. Saved credentials ko click par dropdown
-                // me dikhao; user select kare to dono fields fill ho jayenge.
+                // Tap-to-fill: saved username suggestion dikhao, select karne par dono
+                // fields fill ho jayenge. Auto-submit NAHI hoga.
                 try {
                   var su = window.HubAppNative.getSavedUsername();
                   var sp = window.HubAppNative.getSavedPassword();
                   if (su && sp && !u.__hubCredHooked) {
                     u.__hubCredHooked = 1;
                     var wrap = document.createElement('div');
-                    wrap.style.cssText = 'position:absolute;z-index:99999;background:#071B33;border:1px solid #FFC93C;border-radius:8px;padding:6px 10px;cursor:pointer;color:#FFFFFF;font-size:14px;box-shadow:0 4px 12px rgba(0,0,0,.5);display:none;';
-                    wrap.textContent = su;
+                    wrap.style.cssText = 'position:absolute;z-index:99999;background:#071B33;border:1px solid #FFC93C;border-radius:8px;padding:8px 12px;cursor:pointer;color:#FFFFFF;font-size:14px;box-shadow:0 4px 12px rgba(0,0,0,.5);display:none;white-space:nowrap;';
+                    wrap.textContent = 'Saved: ' + su;
                     document.body.appendChild(wrap);
                     function position() {
                       var r = u.getBoundingClientRect();
@@ -181,16 +225,18 @@ public class MainActivity extends Activity {
                       wrap.style.minWidth = r.width + 'px';
                     }
                     u.addEventListener('focus', function () {
-                      if (u.value) return;
+                      if (u.value && u.value !== su) return;
                       position();
                       wrap.style.display = 'block';
                     });
-                    u.addEventListener('blur', function () { setTimeout(function(){ wrap.style.display='none'; }, 150); });
+                    u.addEventListener('blur', function () { setTimeout(function () { wrap.style.display = 'none'; }, 180); });
                     wrap.addEventListener('mousedown', function (e) {
                       e.preventDefault();
                       u.value = su;
                       p.value = sp;
                       wrap.style.display = 'none';
+                      u.dispatchEvent(new Event('input', { bubbles: true }));
+                      p.dispatchEvent(new Event('input', { bubbles: true }));
                       u.focus();
                     });
                     window.addEventListener('resize', position);
@@ -1184,9 +1230,10 @@ public class MainActivity extends Activity {
         /** First sign-in: store encrypted values once. */
         @android.webkit.JavascriptInterface
         public void saveCredentials(String username, String password) {
-            if (username == null || username.isEmpty() || password == null || password.isEmpty()) return;
-            secure.put(KEY_USERNAME, username);
+            if (username == null || username.trim().isEmpty() || password == null || password.trim().isEmpty()) return;
+            secure.put(KEY_USERNAME, username.trim());
             secure.put(KEY_PASSWORD, password);
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, "Sign-in saved", Toast.LENGTH_SHORT).show());
         }
 
         @android.webkit.JavascriptInterface
