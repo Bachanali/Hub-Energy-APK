@@ -101,8 +101,8 @@ public class MainActivity extends Activity {
             "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/version.json";
 
     private static final String MOBILE_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 "
-                    + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
+            "Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 "
+                    + "(KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36";
 
     /**
      * Runs on every page: keeps the site's mobile viewport (device-width) while allowing
@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
     private static final String PAGE_JS = """
             (function () {
               try {
-                var c = 'width=device-width, initial-scale=1, minimum-scale=0.2, maximum-scale=6';
+                var c = 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=5';
                 function viewport() {
                   var m = null;
                   try { m = document.querySelector('meta[name="viewport"]'); } catch (e) {}
