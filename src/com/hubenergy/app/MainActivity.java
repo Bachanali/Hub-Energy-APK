@@ -98,7 +98,7 @@ public class MainActivity extends Activity {
     private static final int REQ_INSTALL_PERMISSION = 45;
 
     private static final String UPDATE_URL =
-            "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/version.json";
+            "https://api.github.com/repos/Bachanali/Hub-Energy-APK/contents/version.json";
 
     private static final String MOBILE_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 "
@@ -936,6 +936,10 @@ public class MainActivity extends Activity {
         if (System.currentTimeMillis() - lastNativeExportAt < 1500L) return;
         try {
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+            req.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI
+                    | DownloadManager.Request.NETWORK_MOBILE);
+            req.setAllowedOverMetered(true);
+            req.setAllowedOverRoaming(true);
             if (mimeType != null && !mimeType.isEmpty()) req.setMimeType(mimeType);
             req.addRequestHeader("User-Agent", MOBILE_USER_AGENT);
             String cookieHeader = CookieManager.getInstance().getCookie(url);
@@ -1069,6 +1073,8 @@ public class MainActivity extends Activity {
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setConnectTimeout(8000);
                 conn.setReadTimeout(8000);
+                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                conn.setRequestProperty("User-Agent", "HubEnergy-App");
                 if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return;
                 String body;
                 try (BufferedReader reader = new BufferedReader(
@@ -1078,7 +1084,13 @@ public class MainActivity extends Activity {
                     while ((line = reader.readLine()) != null) sb.append(line);
                     body = sb.toString();
                 }
-                JSONObject json = new JSONObject(body);
+                JSONObject wrapper = new JSONObject(body);
+                String encoded = wrapper.optString("content", "");
+                if (encoded.isEmpty()) return;
+                String content = new String(
+                        Base64.decode(encoded.replace("\n", "").replace("\r", ""), Base64.DEFAULT),
+                        StandardCharsets.UTF_8);
+                JSONObject json = new JSONObject(content);
                 int remote = json.optInt("versionCode", 0);
                 if (remote <= Version.CODE) return;
                 final String name = json.optString("versionName", "");
@@ -1138,6 +1150,10 @@ public class MainActivity extends Activity {
             DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
             if (dm == null) return;
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(apkUrl));
+            req.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI
+                    | DownloadManager.Request.NETWORK_MOBILE);
+            req.setAllowedOverMetered(true);
+            req.setAllowedOverRoaming(true);
             req.setMimeType("application/vnd.android.package-archive");
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
