@@ -1,6 +1,6 @@
 {
-  "versionCode": 24,
-  "versionName": "3.3",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=3.3",
-  "notes": "Updates on mobile data too: explicit mobile/metered/roaming download, GitHub API version check."
+  "versionCode": 25,
+  "versionName": "3.4",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=3.4",
+  "notes": "Force mobile layout: useWideViewPort false + device-width viewport meta."
 }

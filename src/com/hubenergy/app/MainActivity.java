@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
     private static final String PAGE_JS = """
             (function () {
               try {
-                var c = 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=5';
+                var c = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no';
                 function viewport() {
                   var m = null;
                   try { m = document.querySelector('meta[name="viewport"]'); } catch (e) {}
@@ -502,8 +502,9 @@ public class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
+        // True mobile mode: WebView device-width viewport, page ke desktop meta ko ignore karo.
         settings.setLoadWithOverviewMode(false);
-        settings.setUseWideViewPort(true);
+        settings.setUseWideViewPort(false);
         settings.setSupportZoom(true);
         settings.setBuiltInZoomControls(true);
         settings.setDisplayZoomControls(false);
