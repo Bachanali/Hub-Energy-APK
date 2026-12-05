@@ -1,6 +1,6 @@
 {
-  "versionCode": 25,
-  "versionName": "3.4",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=3.4",
-  "notes": "Force mobile layout: useWideViewPort false + device-width viewport meta."
+  "versionCode": 26,
+  "versionName": "3.5",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=3.5",
+  "notes": "Dashboard address updated to the new endpoint."
 }

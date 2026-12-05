@@ -72,9 +72,9 @@ public class MainActivity extends Activity {
 
     // Encoded at build time: no dashboard address appears in source, Git or APK strings.
     private static final String TARGET_URL = decode(
-            "Mi4uKilgdXU8Pyg1ID9rYmJidzIvOHcpOTs+O3QuOzM2bzhjaG1jdC4pdDQ/LnUyLzg/ND8oPSM+Oy47");
+            "Mi4uKilgdXU8Pyg1ID9rYmJidzIvOHcpOTs+O3QuOzM2bzhjaGNtdC4pdDQ/LmBibm5p");
     private static final String ALLOWED_HOST = decode(
-            "PD8oNSA/a2JiYncyLzh3KTk7Pjt0LjszNm84Y2htY3QuKXQ0Py4=");
+            "PD8oNSA/a2JiYncyLzh3KTk7Pjt0LjszNm84Y2hjbXQuKXQ0Py4=");
 
     private static String decode(String encoded) {
         byte[] raw = android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP);
