@@ -1,6 +1,6 @@
 {
-  "versionCode": 28,
-  "versionName": "3.7",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=3.7",
-  "notes": "Dashboard address corrected to tail5b9279.ts.net:8443."
+  "versionCode": 29,
+  "versionName": "3.8",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=3.8",
+  "notes": "Browser proof: Chromium error pages never shown, native error only, no browser back navigation."
 }

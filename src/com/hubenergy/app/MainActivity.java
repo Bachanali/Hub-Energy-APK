@@ -517,10 +517,9 @@ public class MainActivity extends Activity {
                 pageLoaded = false;
                 loadFailed = false;
                 handler.removeCallbacks(timeoutTask);
-                if (!errorShown) {
-                    webView.setVisibility(View.GONE);
-                    showLoading();
-                }
+                // Koi bhi load shuru ho to WebView chhupa do — Chromium error page kabhi na dikhe.
+                webView.setVisibility(View.GONE);
+                if (!errorShown) showLoading();
                 inject(PAGE_JS);
                 handler.postDelayed(timeoutTask, LOAD_TIMEOUT_MS);
             }
@@ -528,6 +527,12 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (errorShown || loadFailed) return;
+                // Browser ka apna error page (chrome-error://...) ya koi aur URL kabhi na dikhao.
+                if (!isTargetUrl(url)) {
+                    loadFailed = true;
+                    showError(getString(R.string.error_title), getString(R.string.error_server_detail));
+                    return;
+                }
                 pageLoaded = true;
                 handler.removeCallbacks(timeoutTask);
                 hideLoading(true);
@@ -541,7 +546,7 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request,
                                         WebResourceError error) {
-                if (!request.isForMainFrame()) return;
+                if (!request.isForMainFrame() && pageLoaded) return;
                 loadFailed = true;
                 handler.removeCallbacks(timeoutTask);
                 showError(getString(R.string.error_title), describeError(error.getErrorCode()));
@@ -550,7 +555,7 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedHttpError(WebView view, WebResourceRequest request,
                                             WebResourceResponse response) {
-                if (!request.isForMainFrame()) return;
+                if (!request.isForMainFrame() && pageLoaded) return;
                 int status = response.getStatusCode();
                 if (status >= 400) {
                     loadFailed = true;
@@ -623,6 +628,15 @@ public class MainActivity extends Activity {
     }
 
     /** Kiosk rule: only this project's host may be opened, and only inside this WebView. */
+    /** Sirf yahi URL dashboard hai — baaki sab (browser error page bhi) native error ban jaye. */
+    private static boolean isTargetUrl(String url) {
+        if (url == null || url.startsWith("chrome-error:")) return false;
+        Uri uri = Uri.parse(url);
+        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) return false;
+        String host = uri.getHost();
+        return host != null && host.equalsIgnoreCase(ALLOWED_HOST);
+    }
+
     private boolean allowNavigation(Uri uri) {
         if (uri == null) return false;
         String scheme = uri.getScheme();
@@ -820,6 +834,7 @@ public class MainActivity extends Activity {
 
         webView.stopLoading();
         webView.clearCache(true);
+        webView.clearHistory();
         webView.loadUrl(TARGET_URL);
         handler.postDelayed(timeoutTask, LOAD_TIMEOUT_MS);
     }
@@ -829,8 +844,9 @@ public class MainActivity extends Activity {
         pageLoaded = false;
         handler.removeCallbacks(timeoutTask);
         hideLoading(false);
+        webView.stopLoading();
+        webView.clearHistory();
         webView.setVisibility(View.GONE);
-        webView.loadUrl("about:blank");
         errorTitle.setText(title);
         errorDetail.setText(detail);
         errorView.setVisibility(View.VISIBLE);
@@ -1396,10 +1412,6 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (updateDialog != null && updateDialog.isShowing()) {
             Toast.makeText(this, R.string.update_required, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (!errorShown && webView != null && webView.canGoBack()) {
-            webView.goBack();
             return;
         }
         if (SystemClock.elapsedRealtime() - lastBackPress < 2000) {
