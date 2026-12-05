@@ -47,9 +47,11 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -97,8 +99,11 @@ public class MainActivity extends Activity {
     private static final int REQ_SAVE_DOC = 44;
     private static final int REQ_INSTALL_PERMISSION = 45;
 
-    private static final String UPDATE_URL =
-            "https://api.github.com/repos/Bachanali/Hub-Energy-APK/contents/version.json";
+    private static final String[] UPDATE_URLS = {
+            "https://api.github.com/repos/Bachanali/Hub-Energy-APK/contents/version.json",
+            "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/version.json",
+            "https://cdn.jsdelivr.net/gh/Bachanali/Hub-Energy-APK@main/version.json"
+    };
 
     private static final String MOBILE_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13; Pixel 7 Pro) AppleWebKit/537.36 "
@@ -334,7 +339,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private SecureStore secure;
 
-    private long updateDownloadId = -1L;
+    private volatile boolean updateDownloading;
     private Uri updateDownloadedUri;
     private Uri pendingInstallUri;
     private boolean updateCheckRunning;
@@ -368,55 +373,6 @@ public class MainActivity extends Activity {
     private boolean exportInProgress;
     private final Handler exportProgressHandler = new Handler(Looper.getMainLooper());
     private Runnable exportProgressAnimator;
-
-    /** Polls DownloadManager and renders 0-100% inside the update popup. */
-    private final Runnable updateProgressTask = new Runnable() {
-        @Override
-        public void run() {
-            if (updateDialog == null || !updateDialog.isShowing() || updateDownloadId < 0L) return;
-            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-            if (dm == null) return;
-            DownloadManager.Query query = new DownloadManager.Query();
-            query.setFilterById(updateDownloadId);
-            Cursor cursor = dm.query(query);
-            if (cursor != null) {
-                try {
-                    if (cursor.moveToFirst()) {
-                        int status = cursor.getInt(cursor.getColumnIndex(DownloadManager.COLUMN_STATUS));
-                        long soFar = cursor.getLong(cursor.getColumnIndex(
-                                DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
-                        long total = cursor.getLong(cursor.getColumnIndex(
-                                DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
-                        int pct = total > 0 ? (int) Math.min(100L, soFar * 100L / total) : 0;
-                        updateBar.setProgress(pct);
-                        updateStatusText.setText(getString(R.string.update_status_downloading, pct));
-                        if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                            Uri downloaded = dm.getUriForDownloadedFile(updateDownloadId);
-                            updateDownloadedUri = downloaded;
-                            updateDownloadId = -1L;
-                            updateBar.setProgress(100);
-                            updateStatusText.setText(R.string.update_status_done);
-                            updateDownloadBtn.setVisibility(View.GONE);
-                            updateInstallBtn.setVisibility(View.VISIBLE);
-                            handler.postDelayed(() -> promptInstall(downloaded), 350L);
-                            return;
-                        }
-                        if (status == DownloadManager.STATUS_FAILED) {
-                            updateDownloadId = -1L;
-                            updateStatusText.setText(R.string.update_status_failed);
-                            updateDownloadBtn.setEnabled(true);
-                            return;
-                        }
-                    }
-                } catch (Exception ignored) {
-                    // query failed - try again on the next tick
-                } finally {
-                    cursor.close();
-                }
-            }
-            handler.postDelayed(this, 400L);
-        }
-    };
 
     private final Runnable timeoutTask = () -> {
         if (!pageLoaded && !errorShown) {
@@ -1068,44 +1024,58 @@ public class MainActivity extends Activity {
         if (updateCheckRunning || (updateDialog != null && updateDialog.isShowing())) return;
         updateCheckRunning = true;
         new Thread(() -> {
-            HttpURLConnection conn = null;
-            try {
-                URL url = new URL(UPDATE_URL + "?t=" + System.currentTimeMillis());
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setConnectTimeout(8000);
-                conn.setReadTimeout(8000);
-                conn.setRequestProperty("Accept", "application/vnd.github+json");
-                conn.setRequestProperty("User-Agent", "HubEnergy-App");
-                if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return;
-                String body;
-                try (BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = reader.readLine()) != null) sb.append(line);
-                    body = sb.toString();
+            int tries = 0;
+            while (tries < 3 && !updateDialogShown()) {
+                tries++;
+                HttpURLConnection conn = null;
+                try {
+                    String urlString = UPDATE_URLS[(tries - 1) % UPDATE_URLS.length]
+                            + "?t=" + System.currentTimeMillis();
+                    conn = (HttpURLConnection) new URL(urlString).openConnection();
+                    conn.setConnectTimeout(12000);
+                    conn.setReadTimeout(12000);
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setRequestProperty("Accept", "application/vnd.github+json");
+                    conn.setRequestProperty("User-Agent", "HubEnergy-App");
+                    if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) throw new IOException("http");
+                    String body;
+                    try (BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                        StringBuilder sb = new StringBuilder();
+                        String line;
+                        while ((line = reader.readLine()) != null) sb.append(line);
+                        body = sb.toString();
+                    }
+                    JSONObject wrapper = new JSONObject(body);
+                    String versionJson;
+                    if (wrapper.has("content")) {
+                        versionJson = new String(Base64.decode(
+                                wrapper.getString("content").replace("\n", "").replace("\r", ""),
+                                Base64.DEFAULT), StandardCharsets.UTF_8);
+                    } else {
+                        versionJson = body;
+                    }
+                    JSONObject json = new JSONObject(versionJson);
+                    int remote = json.optInt("versionCode", 0);
+                    if (remote <= Version.CODE) return;
+                    final String name = json.optString("versionName", "");
+                    final String notes = json.optString("notes", "");
+                    final String apk = json.optString("apkUrl", "");
+                    if (apk.isEmpty()) return;
+                    runOnUiThread(() -> showUpdateDialog(name, notes, apk));
+                    return;
+                } catch (Exception ignored) {
+                    // try next endpoint / mobile data may be slow
+                } finally {
+                    if (conn != null) conn.disconnect();
                 }
-                JSONObject wrapper = new JSONObject(body);
-                String encoded = wrapper.optString("content", "");
-                if (encoded.isEmpty()) return;
-                String content = new String(
-                        Base64.decode(encoded.replace("\n", "").replace("\r", ""), Base64.DEFAULT),
-                        StandardCharsets.UTF_8);
-                JSONObject json = new JSONObject(content);
-                int remote = json.optInt("versionCode", 0);
-                if (remote <= Version.CODE) return;
-                final String name = json.optString("versionName", "");
-                final String notes = json.optString("notes", "");
-                final String apk = json.optString("apkUrl", "");
-                if (apk.isEmpty()) return;
-                runOnUiThread(() -> showUpdateDialog(name, notes, apk));
-            } catch (Exception ignored) {
-                // offline / GitHub unreachable: fail silently
-            } finally {
-                if (conn != null) conn.disconnect();
-                updateCheckRunning = false;
             }
+            updateCheckRunning = false;
         }, "hub-update-check").start();
+    }
+
+    private boolean updateDialogShown() {
+        return updateDialog != null && updateDialog.isShowing();
     }
 
     private void showUpdateDialog(String versionName, String notes, String apkUrl) {
@@ -1119,7 +1089,7 @@ public class MainActivity extends Activity {
         updateStatusText = view.findViewById(R.id.update_status);
         updateDownloadBtn = view.findViewById(R.id.update_download);
         updateInstallBtn = view.findViewById(R.id.update_install);
-        updateDownloadId = -1L;
+        updateDownloading = false;
         updateDownloadedUri = null;
         updateBar.setProgress(0);
         updateStatusText.setText(R.string.update_status_ready);
@@ -1134,38 +1104,78 @@ public class MainActivity extends Activity {
 
         updateDialog = new AlertDialog.Builder(this).setView(view).create();
         updateDialog.setCancelable(false);   // mandatory: no Later, no outside dismiss
-        updateDialog.setOnDismissListener(d -> {
-            handler.removeCallbacks(updateProgressTask);
-            updateDialog = null;
-        });
+        updateDialog.setOnDismissListener(d -> updateDialog = null);
         updateDialog.show();
         // Mandatory update: start the download as soon as the popup appears.
         startUpdateDownload(apkUrl, versionName);
     }
 
+    /**
+     * Direct HTTP download (not DownloadManager): works on WiFi and mobile data alike,
+     * even when Data Saver blocks the system download queue. Progress is rendered in the popup.
+     */
     private void startUpdateDownload(String apkUrl, String versionName) {
-        if (updateDownloadId >= 0L) return;
+        if (updateDownloading) return;
+        updateDownloading = true;
         updateDownloadBtn.setEnabled(false);
         updateStatusText.setText(getString(R.string.update_status_downloading, 0));
-        try {
-            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-            if (dm == null) return;
-            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(apkUrl));
-            req.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI
-                    | DownloadManager.Request.NETWORK_MOBILE);
-            req.setAllowedOverMetered(true);
-            req.setAllowedOverRoaming(true);
-            req.setMimeType("application/vnd.android.package-archive");
-            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
-                    "HubEnergy_v" + versionName + ".apk");
-            updateDownloadId = dm.enqueue(req);
-            handler.removeCallbacks(updateProgressTask);
-            handler.post(updateProgressTask);
-        } catch (Exception e) {
-            updateStatusText.setText(R.string.update_status_failed);
-            updateDownloadBtn.setEnabled(true);
-        }
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            boolean ok = false;
+            try {
+                URL url = new URL(apkUrl);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(20000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "HubEnergy-App");
+                if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) throw new IOException("HTTP " + conn.getResponseCode());
+
+                File dir = new File(getFilesDir(), "updates");
+                if (!dir.exists() && !dir.mkdirs()) throw new IOException("dir");
+                File target = new File(dir, "update.apk");
+                long total = conn.getContentLength();
+                try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                     OutputStream out = new FileOutputStream(target)) {
+                    byte[] buf = new byte[64 * 1024];
+                    long soFar = 0;
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        out.write(buf, 0, n);
+                        soFar += n;
+                        final int pct = total > 0 ? (int) Math.min(100L, soFar * 100L / total) : -1;
+                        runOnUiThread(() -> {
+                            if (updateBar != null && updateStatusText != null) {
+                                if (pct >= 0) {
+                                    updateBar.setProgress(pct);
+                                    updateStatusText.setText(getString(R.string.update_status_downloading, pct));
+                                }
+                            }
+                        });
+                    }
+                    out.flush();
+                }
+                if (target.length() < 100000L) throw new IOException("short file");
+                final Uri uri = Uri.parse("content://com.hubenergy.app.fileprovider/updates/" + target.getName());
+                runOnUiThread(() -> {
+                    updateBar.setProgress(100);
+                    updateStatusText.setText(R.string.update_status_done);
+                    updateDownloadBtn.setVisibility(View.GONE);
+                    updateInstallBtn.setVisibility(View.VISIBLE);
+                    updateDownloadedUri = uri;
+                    handler.postDelayed(() -> promptInstall(uri), 350L);
+                });
+                ok = true;
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    updateStatusText.setText(R.string.update_status_failed);
+                    updateDownloadBtn.setEnabled(true);
+                });
+            } finally {
+                if (conn != null) conn.disconnect();
+                updateDownloading = false;
+            }
+        }, "hub-update-download").start();
     }
 
     /** Copy the downloaded APK into app-private storage and share it through our FileProvider
@@ -1191,7 +1201,10 @@ public class MainActivity extends Activity {
     }
 
     private void promptInstall(Uri downloaded) {
-        Uri prepared = toInstallUri(downloaded);
+        Uri prepared = downloaded;
+        if (prepared == null || !"content".equals(prepared.getScheme())) {
+            prepared = toInstallUri(downloaded);
+        }
         if (prepared == null) {
             Toast.makeText(this, R.string.update_failed, Toast.LENGTH_LONG).show();
             updateStatusText.setText(R.string.update_status_failed);

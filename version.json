@@ -1,6 +1,6 @@
 {
-  "versionCode": 26,
-  "versionName": "3.5",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=3.5",
-  "notes": "Dashboard address updated to the new endpoint."
+  "versionCode": 27,
+  "versionName": "3.6",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=3.6",
+  "notes": "Update works on mobile data: direct HTTP download + 3 endpoint fallback, Data Saver proof."
 }
