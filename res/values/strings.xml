@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Hub Energy</string>
-    <string name="splash_tagline">Energy Monitoring</string>
+    <string name="app_name">Hub Cargolift</string>
+    <string name="splash_tagline">Cargo Lift Checklist</string>
     <string name="loading_text">Loading Hub Energy…</string>
     <string name="loading_status">Connecting to server…</string>
     <string name="loading_retry">Connection lost — retrying…</string>

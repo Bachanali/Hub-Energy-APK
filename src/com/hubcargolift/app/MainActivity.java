@@ -1,4 +1,4 @@
-package com.hubenergy.app;
+package com.hubcargolift.app;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -74,9 +74,9 @@ public class MainActivity extends Activity {
 
     // Encoded at build time: no dashboard address appears in source, Git or APK strings.
     private static final String TARGET_URL = decode(
-            "Mi4uKilgdXU8Pyg1ID9rYmJidzIvOHcpOTs+O3QuOzM2bzhjaG1jdC4pdDQ/LmBibm5p");
+            "Mi4uKilgdXVrKS53MzQpLjs0OT90LjszNm84Y2htY3QuKXQ0Py51Ei84BRk7KD01FjM8LnU=");
     private static final String ALLOWED_HOST = decode(
-            "PD8oNSA/a2JiYncyLzh3KTk7Pjt0LjszNm84Y2htY3QuKXQ0Py4=");
+            "aykudzM0KS47NDk/dC47MzZvOGNobWN0Lil0ND8u");
 
     private static String decode(String encoded) {
         byte[] raw = android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP);
@@ -87,7 +87,7 @@ public class MainActivity extends Activity {
     private static final long LOAD_TIMEOUT_MS = 25000L;
     private static final long AUTO_RETRY_GAP_MS = 1500L;
 
-    private static final String PREFS = "hubenergy_session";
+    private static final String PREFS = "hubcargolift_session";
     private static final String KEY_USERNAME = "account_id";
     private static final String KEY_PASSWORD = "secret";
     private static final String KEY_LAST_AUTO = "last_auto_login";
@@ -102,9 +102,9 @@ public class MainActivity extends Activity {
     private static final int REQ_INSTALL_PERMISSION = 45;
 
     private static final String[] UPDATE_URLS = {
-            "https://api.github.com/repos/Bachanali/Hub-Energy-APK/contents/version.json",
-            "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/version.json",
-            "https://cdn.jsdelivr.net/gh/Bachanali/Hub-Energy-APK@main/version.json"
+            "https://api.github.com/repos/Bachanali/hub-cargolift-apk/contents/version.json",
+            "https://raw.githubusercontent.com/Bachanali/hub-cargolift-apk/main/version.json",
+            "https://cdn.jsdelivr.net/gh/Bachanali/hub-cargolift-apk@main/version.json"
     };
 
     private static final String MOBILE_USER_AGENT =
@@ -277,7 +277,7 @@ public class MainActivity extends Activity {
                         var i = s.indexOf(',');
                         var b64 = i >= 0 ? s.slice(i + 1) : s;
                         if (b64) window.HubAppNative.exportBlob(
-                            name || 'hub_energy_export.xlsx', b64);
+                            name || 'hub_cargolift_export.xlsx', b64);
                       } catch (e) {}
                     };
                     reader.readAsDataURL(blob);
@@ -297,7 +297,7 @@ public class MainActivity extends Activity {
                         setTimeout(function () {
                           if (pending === token) {
                             pending = null;
-                            send(token, 'hub_energy_export.xlsx');
+                            send(token, 'hub_cargolift_export.xlsx');
                           }
                         }, 700);
                       }
@@ -666,7 +666,7 @@ public class MainActivity extends Activity {
         String lower = name.toLowerCase();
         if (!lower.endsWith(".xlsx") && !lower.endsWith(".xls")
                 && !lower.endsWith(".csv")) {
-            name = "hub_energy_export.xlsx";
+            name = "hub_cargolift_export.xlsx";
         }
         exportSaveName = name;
         Toast.makeText(this, R.string.diag_export_seen, Toast.LENGTH_SHORT).show();
@@ -904,7 +904,7 @@ public class MainActivity extends Activity {
             String lower = name.toLowerCase();
             if (!lower.endsWith(".xlsx") && !lower.endsWith(".xls")
                     && !lower.endsWith(".csv")) {
-                name = "hub_energy_export.xlsx";
+                name = "hub_cargolift_export.xlsx";
             }
             exportSaveName = name;
             inject(fetchExportJS(url, name));
@@ -1058,7 +1058,7 @@ public class MainActivity extends Activity {
                     conn.setReadTimeout(12000);
                     conn.setInstanceFollowRedirects(true);
                     conn.setRequestProperty("Accept", "application/vnd.github+json");
-                    conn.setRequestProperty("User-Agent", "HubEnergy-App");
+                    conn.setRequestProperty("User-Agent", "HubCargolift-App");
                     if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) throw new IOException("http");
                     String body;
                     try (BufferedReader reader = new BufferedReader(
@@ -1150,7 +1150,7 @@ public class MainActivity extends Activity {
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(20000);
                 conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", "HubEnergy-App");
+                conn.setRequestProperty("User-Agent", "HubCargolift-App");
                 if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) throw new IOException("HTTP " + conn.getResponseCode());
 
                 File dir = new File(getFilesDir(), "updates");
@@ -1178,7 +1178,7 @@ public class MainActivity extends Activity {
                     out.flush();
                 }
                 if (target.length() < 100000L) throw new IOException("short file");
-                final Uri uri = Uri.parse("content://com.hubenergy.app.fileprovider/updates/" + target.getName());
+                final Uri uri = Uri.parse("content://com.hubcargolift.app.fileprovider/updates/" + target.getName());
                 runOnUiThread(() -> {
                     updateBar.setProgress(100);
                     updateStatusText.setText(R.string.update_status_done);
@@ -1216,7 +1216,7 @@ public class MainActivity extends Activity {
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                 out.flush();
             }
-            return Uri.parse("content://com.hubenergy.app.fileprovider/updates/" + target.getName());
+            return Uri.parse("content://com.hubcargolift.app.fileprovider/updates/" + target.getName());
         } catch (Exception ignored) {
             return null;
         }
@@ -1317,7 +1317,7 @@ public class MainActivity extends Activity {
                 }
                 lastNativeExportAt = System.currentTimeMillis();
                 String safe = (name == null || name.trim().isEmpty())
-                        ? "hub_energy_export.xlsx" : name.trim();
+                        ? "hub_cargolift_export.xlsx" : name.trim();
                 runOnUiThread(() -> {
                     Toast.makeText(MainActivity.this, R.string.diag_blob_seen, Toast.LENGTH_SHORT).show();
                     launchSaveAs(safe, bytes);

@@ -1,4 +1,4 @@
-package com.hubenergy.app;
+package com.hubcargolift.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -20,8 +20,8 @@ import javax.crypto.spec.GCMParameterSpec;
  */
 public final class SecureStore {
 
-    private static final String ALIAS = "hubenergy_secure_v1";
-    private static final String PREFS = "hubenergy_secure_prefs";
+    private static final String ALIAS = "hubcargolift_secure_v1";
+    private static final String PREFS = "hubcargolift_secure_prefs";
     private static final int IV_LENGTH = 12;
     private static final int TAG_LENGTH = 128;
 

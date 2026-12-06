@@ -1,4 +1,4 @@
-# Hub Energy (Android APK)
+# Hub Cargolift (Android APK)
 
 A locked-down kiosk-style native Android shell for the dashboard. The destination is
 compiled into the app in encoded form and is deliberately not documented here.
@@ -18,10 +18,10 @@ compiled into the app in encoded form and is deliberately not documented here.
 
 | Path | Purpose |
 | --- | --- |
-| `HubEnergy.apk` | Signed, ready-to-install APK |
+| `HubCargolift.apk` | Signed, ready-to-install APK |
 | `version.json` | Version manifest used by the mandatory in-app updater |
 | `AndroidManifest.xml` | Manifest (minSdk 23, targetSdk 34) |
-| `src/com/hubenergy/app/` | Kiosk WebView, native bridge, encrypted storage, export, self-update |
+| `src/com/hubcargolift/app/` | Kiosk WebView, native bridge, encrypted storage, export, self-update |
 | `res/` | Layouts, colours, strings, launcher/adaptive icons |
 | `tools/make_icons.py` | Regenerates launcher, adaptive and splash artwork |
 | `tools/{r8.jar,uber-apk-signer.jar}` | DEX conversion and APK signing |
@@ -36,7 +36,7 @@ compiled into the app in encoded form and is deliberately not documented here.
 ./build.sh
 ```
 
-Output: `HubEnergy.apk` (signed with the Android debug key, v1/v2/v3).
+Output: `HubCargolift.apk` (signed with the Android debug key, v1/v2/v3).
 
 Requires `bash`, `python3` with Pillow, `javac` 17, `aapt2`, `zip` and Java.
 
