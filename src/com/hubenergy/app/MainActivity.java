@@ -103,8 +103,7 @@ public class MainActivity extends Activity {
 
     private static final String[] UPDATE_URLS = {
             "https://api.github.com/repos/Bachanali/Hub-Energy-APK/contents/version.json",
-            "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/version.json",
-            "https://cdn.jsdelivr.net/gh/Bachanali/Hub-Energy-APK@main/version.json"
+            "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/version.json"
     };
 
     private static final String MOBILE_USER_AGENT =
@@ -1142,61 +1141,69 @@ public class MainActivity extends Activity {
         updateDownloadBtn.setEnabled(false);
         updateStatusText.setText(getString(R.string.update_status_downloading, 0));
         new Thread(() -> {
-            HttpURLConnection conn = null;
-            boolean ok = false;
-            try {
-                URL url = new URL(apkUrl);
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(20000);
-                conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", "HubEnergy-App");
-                if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) throw new IOException("HTTP " + conn.getResponseCode());
-
-                File dir = new File(getFilesDir(), "updates");
-                if (!dir.exists() && !dir.mkdirs()) throw new IOException("dir");
-                File target = new File(dir, "update.apk");
-                long total = conn.getContentLength();
-                try (InputStream in = new BufferedInputStream(conn.getInputStream());
-                     OutputStream out = new FileOutputStream(target)) {
-                    byte[] buf = new byte[64 * 1024];
-                    long soFar = 0;
-                    int n;
-                    while ((n = in.read(buf)) != -1) {
-                        out.write(buf, 0, n);
-                        soFar += n;
-                        final int pct = total > 0 ? (int) Math.min(100L, soFar * 100L / total) : -1;
-                        runOnUiThread(() -> {
-                            if (updateBar != null && updateStatusText != null) {
-                                if (pct >= 0) {
+            // Ek hi CDN block ho sakta hai (kuch mobile networks par) - isliye har mirror try karo.
+            String[] mirrors = {
+                    apkUrl,
+                    "https://cdn.jsdelivr.net/gh/Bachanali/Hub-Energy-APK@main/HubEnergy.apk",
+                    "https://github.com/Bachanali/Hub-Energy-APK/raw/main/HubEnergy.apk"
+            };
+            File dir = new File(getFilesDir(), "updates");
+            if (!dir.exists() && !dir.mkdirs()) {
+                updateDownloading = false;
+                return;
+            }
+            File target = new File(dir, "update.apk");
+            for (String mirror : mirrors) {
+                HttpURLConnection conn = null;
+                try {
+                    conn = (HttpURLConnection) new URL(mirror).openConnection();
+                    conn.setConnectTimeout(30000);
+                    conn.setReadTimeout(60000);
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setRequestProperty("User-Agent", "HubEnergy-App");
+                    if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) throw new IOException("HTTP");
+                    long total = conn.getContentLength();
+                    try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                         OutputStream out = new FileOutputStream(target)) {
+                        byte[] buf = new byte[64 * 1024];
+                        long soFar = 0;
+                        int n;
+                        while ((n = in.read(buf)) != -1) {
+                            out.write(buf, 0, n);
+                            soFar += n;
+                            final int pct = total > 0 ? (int) Math.min(100L, soFar * 100L / total) : -1;
+                            runOnUiThread(() -> {
+                                if (updateBar != null && updateStatusText != null && pct >= 0) {
                                     updateBar.setProgress(pct);
                                     updateStatusText.setText(getString(R.string.update_status_downloading, pct));
                                 }
-                            }
-                        });
+                            });
+                        }
+                        out.flush();
                     }
-                    out.flush();
+                    if (target.length() < 100000L) throw new IOException("short file");
+                    final Uri uri = Uri.parse("content://com.hubenergy.app.fileprovider/updates/" + target.getName());
+                    runOnUiThread(() -> {
+                        updateBar.setProgress(100);
+                        updateStatusText.setText(R.string.update_status_done);
+                        updateDownloadBtn.setVisibility(View.GONE);
+                        updateInstallBtn.setVisibility(View.VISIBLE);
+                        updateDownloadedUri = uri;
+                        handler.postDelayed(() -> promptInstall(uri), 350L);
+                    });
+                    updateDownloading = false;
+                    return;
+                } catch (Exception ignored) {
+                    // is mirror se nahi hua - agla try karo
+                } finally {
+                    if (conn != null) conn.disconnect();
                 }
-                if (target.length() < 100000L) throw new IOException("short file");
-                final Uri uri = Uri.parse("content://com.hubenergy.app.fileprovider/updates/" + target.getName());
-                runOnUiThread(() -> {
-                    updateBar.setProgress(100);
-                    updateStatusText.setText(R.string.update_status_done);
-                    updateDownloadBtn.setVisibility(View.GONE);
-                    updateInstallBtn.setVisibility(View.VISIBLE);
-                    updateDownloadedUri = uri;
-                    handler.postDelayed(() -> promptInstall(uri), 350L);
-                });
-                ok = true;
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    updateStatusText.setText(R.string.update_status_failed);
-                    updateDownloadBtn.setEnabled(true);
-                });
-            } finally {
-                if (conn != null) conn.disconnect();
-                updateDownloading = false;
             }
+            updateDownloading = false;
+            runOnUiThread(() -> {
+                updateStatusText.setText(R.string.update_status_failed);
+                updateDownloadBtn.setEnabled(true);
+            });
         }, "hub-update-download").start();
     }
 

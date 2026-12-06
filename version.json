@@ -1,6 +1,6 @@
 {
-  "versionCode": 30,
-  "versionName": "3.9",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=3.9",
-  "notes": "Cache/history 30 din tak preserve; sirf mahine me ek baar clear. Fresh login har launch."
+  "versionCode": 31,
+  "versionName": "4.0",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=4.0",
+  "notes": "Mobile data proof: APK download 3 mirrors ke saath (GitHub + jsDelivr), lamba timeout; version check sirf fresh sources."
 }
