@@ -33,8 +33,8 @@ aapt2 compile --dir res -o build/res.zip
 
 echo "[3/6] Linking manifest and resources..."
 ASSETS_FLAG=""
-if [ -d "assets" ]; then
-  ASSETS_FLAG="-A assets"
+if [ -d "web" ]; then
+  ASSETS_FLAG="-A web"
 fi
 aapt2 link -o build/base.apk -I "$JAR" \
   --manifest AndroidManifest.xml \

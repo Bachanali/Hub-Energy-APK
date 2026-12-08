@@ -1,0 +1,1092 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Operator terminals: suppress the browser's right-click menu so the app
+       feels like a fixed HMI panel rather than a web page (no "view source",
+       "reload", "save image as" for people using the plant screens). -->
+  <script>document.addEventListener('contextmenu', e => e.preventDefault());</script>
+  <!--
+    LOGOUT RULES: closing a single tab must NOT sign you out; closing the whole
+    browser, or clicking "Sign out", must. While this page is open it must never
+    sign anyone out either — only a fresh page load may decide that.
+
+    A web page cannot hear the browser quit: "no tab of this site is open" looks
+    identical whether the user closed one of three tabs or shut Chrome down. So
+    the app keeps its own list of open tabs in localStorage (shared by every tab
+    of this site) and stamps a "closed" marker to tell the two cases apart:
+
+      • every authed page registers itself under a per-tab id (kept in
+        sessionStorage) and refreshes that entry every BEAT_MS; an entry that
+        stops beating is dropped after LIVE_MS, which also covers a tab Chrome
+        discarded to save memory;
+      • on pagehide/beforeunload the tab removes itself, and if that emptied the
+        list it stamps K_CLOSED with its own tab id. pagehide also fires on an
+        ordinary same-tab navigation, where the NEXT load carries the SAME
+        sessionStorage id and proves the tab never closed — so the next load
+        makes the call, never this event;
+      • a load whose tab id DIFFERS from the stamped one may only sign out after
+        clearing THREE proof-of-life guards (below), then waiting GRACE_MS for a
+        sibling tab to show up. Sibling appears → drop the stamp, stay in.
+        Nothing appears → /logout (which also clears the Flask session).
+
+    THE THREE GUARDS — each one is a case where the browser is provably still
+    running, so the stamp must be dropped instead of logging anyone out:
+      1. stamp.id === me  → same-tab navigation (F5, link click, redirect).
+      2. document.wasDiscarded === true → Chrome Memory Saver had unloaded this
+         tab to free RAM and just restored it; the browser never quit, only
+         sessionStorage did, which is exactly why the ids differ.
+      3. age < STAMP_MIN_AGE → the stamp was written moments ago, so this is the
+         same still-running browser (tab closed then reopened, or a session
+         restore that loaded right away). Without this guard the old code
+         logged people out ~30s after they merely closed and reopened a tab.
+
+    GRACE_MS is the one dial worth knowing: how long a restored browser gets to
+    prove it is alive before the first load signs out. Raising it keeps you
+    signed in when you come back quickly after closing everything; lowering it
+    signs out at the first sign of life.
+
+    Independently of this, the Flask session cookie is a browser-session cookie
+    (app.py: SESSION_COOKIE_EXPIRES = None, no Expires/Max-Age), so a normal
+    Chrome quit drops it server-side too. Both paths end in the same place, and
+    neither can fire while another tab of this site is still open.
+  -->
+  <script>
+  (function(){
+    var K_TABS='hub_tabs', K_CLOSED='hub_closed', K_ID='hub_tab_id';
+    var BEAT_MS=5000;      // how often a live tab refreshes its entry
+    var LIVE_MS=120000;    // entry older than this = that tab is gone
+    var STAMP_MIN_AGE=300000; // a stamp younger than this is never "browser closed"
+    var GRACE_MS=10000;    // how long other tabs get to prove the browser lives
+    var get=function(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } };
+    var put=function(k,v){ try{ localStorage.setItem(k,v); }catch(e){} };
+    var del=function(k){ try{ localStorage.removeItem(k); }catch(e){} };
+
+    var me;
+    try{ me = sessionStorage.getItem(K_ID);
+         if(!me){ me = Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+                  sessionStorage.setItem(K_ID, me); } }
+    catch(e){ me = 'shared'; }   // no sessionStorage → one shared entry, still correct
+
+    // Read the open-tab list, drop entries whose tab stopped beating, then
+    // re-register this tab. Returns the live list including us.
+    function tabs(){
+      var m={}, now=Date.now(), raw=get(K_TABS);
+      if(raw){ try{ m = JSON.parse(raw) || {}; }catch(e){ m={}; } }
+      for(var id in m){ if(!Object.prototype.hasOwnProperty.call(m,id) || now-m[id] > LIVE_MS) delete m[id]; }
+      m[me] = now;
+      put(K_TABS, JSON.stringify(m));
+      return m;
+    }
+    function anotherTabOpen(m){
+      var now=Date.now();
+      for(var id in m){
+        if(id!==me && Object.prototype.hasOwnProperty.call(m,id) && now-m[id] <= LIVE_MS) return true;
+      }
+      return false;
+    }
+
+    tabs();   // register on every load, including bfcache restores
+
+    // Refreshes the registry on a schedule (or on wake). A beating tab is also
+    // proof the browser never actually quit, so it drops a leftover "closed"
+    // stamp — otherwise a stale stamp could log someone out minutes later on
+    // their next navigation, even though their tab is, and was, open.
+    var beat = function(){ tabs(); if(get(K_CLOSED)) del(K_CLOSED); };
+
+    var stamp = null;
+    var raw = get(K_CLOSED);
+    if(raw){ try{ stamp = JSON.parse(raw); }catch(e){ stamp = null; } }
+
+    // PROOF-OF-LIFE GUARDS. Each one proves the browser is still running, so a
+    // leftover stamp must be dropped rather than used to sign anyone out:
+    //   1. stamp.id === me → same-tab navigation (F5, link click, redirect):
+    //      the tab kept its sessionStorage id, so neither tab nor browser closed;
+    //   2. document.wasDiscarded → Chrome Memory Saver had unloaded this tab to
+    //      free RAM and just restored it: the browser never quit, only
+    //      sessionStorage did — which is exactly why the ids differ;
+    //   3. age < STAMP_MIN_AGE → the stamp was written moments ago, so this is
+    //      the same still-running browser (tab closed then reopened, or a
+    //      restore that loaded straight away). Without this guard the old code
+    //      signed people out ~30s after they merely closed and reopened a tab.
+    var aliveProof = false;
+    if(stamp){
+      if(stamp.id === me) aliveProof = true;
+      else if(document.wasDiscarded) aliveProof = true;
+      else if(Date.now() - (stamp.t||0) < STAMP_MIN_AGE) aliveProof = true;
+    }
+
+    if(stamp && !aliveProof){
+      // This load is a different tab, the stamp is old and the tab was not
+      // discarded — it may be a browser that was closed and is now restoring a
+      // dead session. Give any surviving sibling a moment to register itself
+      // before treating it as "browser was closed".
+      var waited=0;
+      var poll=setInterval(function(){
+        waited += 250;
+        var m=tabs();   // also re-registers us and prunes dead entries
+        var alive=anotherTabOpen(m);
+        if(alive || waited>=GRACE_MS){
+          clearInterval(poll);
+          if(alive){ del(K_CLOSED); return; }        // user only closed a tab
+          del(K_TABS);
+          window.location.replace('/logout');         // browser was closed
+        }
+      },250);
+    } else {
+      // Normal case, or one of the three guards above cleared the stamp:
+      // navigation / discarded-tab restore / just-closed-then-reopened.
+      if(stamp) del(K_CLOSED);
+      setInterval(beat, BEAT_MS);
+    }
+
+    // A tab that comes back to life (bfcache restore, or a tab Chrome had
+    // discarded/frozen and the operator switches back to) re-registers at once
+    // instead of waiting for its next scheduled beat.
+    window.addEventListener('pageshow', beat);
+    document.addEventListener('visibilitychange', function(){ if(!document.hidden) beat(); });
+
+    // Closing this tab: drop out of the list, and if that emptied it, stamp
+    // K_CLOSED with our own tab id. We must NOT decide anything here: this
+    // event also fires on ordinary same-tab navigation, where the NEXT page
+    // load carries the same sessionStorage id and proves the tab (and browser)
+    // never closed. The next page load makes that call — id matches = navigation;
+    // id differs = a new tab/browser start, the stamp was a real close.
+    var leave=function(){
+      var m=tabs(); delete m[me];
+      var left=false;
+      for(var id in m){ if(Object.prototype.hasOwnProperty.call(m,id)){ left=true; break; } }
+      put(K_TABS, JSON.stringify(m));
+      if(!left) put(K_CLOSED, JSON.stringify({ t: Date.now(), id: me }));
+    };
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('beforeunload', leave);
+  })();
+  </script>
+  <title>Connectivity — Hub Energy</title>
+  <link rel="icon" id="favicon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%23f59e0b'/%3E%3Cpath%20d='M17.5%204%208%2018h6l-1.5%2010L24%2013h-6z'%20fill='%231a1206'/%3E%3C/svg%3E">
+  <!-- Self-hosted: this app runs on plant networks with no internet access.
+       CDN scripts/fonts (Tailwind Play CDN, Google Fonts, Chart.js) would
+       fail silently there — Tailwind failing to load means every utility
+       class (grid, flex, spacing...) does nothing, which is exactly what
+       broke the card layout. Everything below is served from this app. -->
+  
+  <link rel="preload" href="/static/vendor/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/vendor/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/vendor/tailwind.min.css">
+  <link rel="stylesheet" href="/static/vendor/fonts.css">
+  <link rel="stylesheet" href="/static/css/style.css?v=1796725812">
+  
+  
+  
+</head>
+<body data-page="connectivity">
+<!-- (The old "portrait redirect" — which kicked a phone off the dashboard to
+     /plants — used to live here. Portrait phones now VIEW the dashboard; the
+     compact phone-portrait styles make it usable, so the redirect is gone.) -->
+<script>
+/* ╀─ PHONE-PORTRAIT MODE ────────────────────────────────────────────
+   Some phone WebViews and "desktop site" mode lie to CSS media queries
+   (viewport ~980px, pointer reported as fine). A pure @media rule then
+   never fires, chart buttons shrink to icon size while their text labels
+   stay visible → icons and text overlap. So the compact phone styles key
+   off this class instead, set from every orientation signal we have (same
+   detection the dashboard redirect uses), refreshed on rotate/resize and
+   by a cheap watchdog.
+
+   In portrait it also swaps every chart datetime-local picker to a plain
+   DATE picker — the time part is what makes it too wide for one row —
+   and restores it (with T00:00) when back in landscape. window.setDTValue
+   lets page scripts write these inputs without caring which type is
+   active (a datetime value written into a date input would clear it). */
+(function(){
+  function touch(){
+    try{ if(matchMedia('(pointer:coarse)').matches) return true; }catch(e){}
+    return 'ontouchstart' in window || navigator.maxTouchPoints>0;
+  }
+  function portrait(){
+    if(typeof window.orientation==='number' && !isNaN(window.orientation))
+      return window.orientation===0 || window.orientation===180;
+    try{ var t=(window.screen&&window.screen.orientation&&window.screen.orientation.type)||'';
+         if(t.indexOf('portrait')===0) return true;
+         if(t.indexOf('landscape')===0) return false; }catch(e){}
+    try{ if(matchMedia('(orientation:portrait)').matches) return true;
+         if(matchMedia('(orientation:landscape)').matches) return false; }catch(e){}
+    return window.innerHeight > window.innerWidth;
+  }
+  window.setDTValue = function(el, v){
+    if(!el) return;
+    try{ if(el.type==='date') v = String(v).slice(0,10); }catch(e){}
+    el.value = v;
+  };
+  function apply(){
+    var on = touch() && portrait();
+    document.documentElement.classList.toggle('phone-portrait', on);
+    var els = document.querySelectorAll(
+      '.chart-tools input[type="datetime-local"], .chart-tools input[type="date"]');
+    els.forEach(function(i){
+      if(on && i.type==='datetime-local'){
+        var v = i.value;
+        i.type = 'date';                       // browser keeps the date part
+        if(!i.value && v) i.value = String(v).slice(0,10);
+      } else if(!on && i.type==='date'){
+        var d = i.value;
+        i.type = 'datetime-local';
+        i.value = (d && d.length===10) ? d+'T00:00' : d;
+      }
+    });
+    if(window.__ppChartSync) window.__ppChartSync();   // legend button/height mode
+    if(window.sldRefit) window.sldRefit();             // keep SLD centred in portrait
+  }
+  apply();
+  setInterval(apply, 1000);
+  window.addEventListener('orientationchange', function(){
+    [100,400,1000].forEach(function(ms){ setTimeout(apply, ms); });
+  });
+  window.addEventListener('resize', function(){ setTimeout(apply, 150); });
+  try{
+    var so = window.screen && window.screen.orientation;
+    if(so && so.addEventListener)
+      so.addEventListener('change', function(){ setTimeout(apply, 100); });
+  }catch(e){}
+})();
+</script>
+<script>
+/* ╀─ CHART LEGEND DROPDOWN (phone portrait) ────────────────────────
+   Chart.js draws its legend INSIDE the canvas, so on a phone it eats
+   a big strip of the plot area. In portrait the built-in legend is
+   turned off, a small layers button appears on each chart, and the
+   legend becomes a tappable drop-down sheet (tap a series to show /
+   hide it — exactly what the old in-canvas legend did). Landscape and
+   desktop keep the normal in-canvas legend. */
+(function(){
+  if(!window.Chart) return;
+  var sheet = null, activeChart = null;
+
+  function ensureSheet(){
+    if(sheet) return sheet;
+    sheet = document.createElement('div');
+    sheet.id = 'ppLegendSheet';
+    sheet.innerHTML =
+      '<div class="pp-leg-back" data-close="1"></div>' +
+      '<div class="pp-leg-card" role="dialog" aria-label="Chart legend">' +
+        '<div class="pp-leg-head"><span>Chart Legend</span>' +
+          '<button type="button" class="pp-leg-x" data-close="1" aria-label="Close">✕</button></div>' +
+        '<div class="pp-leg-list"></div>' +
+        '<div class="pp-leg-foot"><button type="button" class="pp-leg-all">Show all</button></div>' +
+      '</div>';
+    sheet.addEventListener('click', function(ev){
+      if(ev.target.closest('[data-close]')) sheet.classList.remove('open');
+    });
+    document.body.appendChild(sheet);
+    return sheet;
+  }
+
+  function renderSheet(ch){
+    var list = sheet.querySelector('.pp-leg-list');
+    var ds = ch.data.datasets || [];
+    list.innerHTML = ds.length ? ds.map(function(d,i){
+      var on = ch.isDatasetVisible(i);
+      var col = d.borderColor || d.backgroundColor || '#94a3b8';
+      return '<button type="button" class="pp-leg-item' + (on?'':' off') + '" data-i="' + i + '">' +
+        '<span class="pp-sw" style="background:' + col + '"></span>' +
+        '<span class="pp-lb">' + (d.label || ('Series ' + (i+1))) + '</span>' +
+        '<span class="pp-tick">' + (on ? '✓' : '') + '</span></button>';
+    }).join('') : '<div class="pp-leg-empty">No series in this period</div>';
+    list.querySelectorAll('.pp-leg-item').forEach(function(b){
+      b.addEventListener('click', function(){
+        var i = +b.getAttribute('data-i');
+        ch.setDatasetVisibility(i, !ch.isDatasetVisible(i));
+        ch.update();
+        renderSheet(ch);
+      });
+    });
+    sheet.querySelector('.pp-leg-all').onclick = function(){
+      ds.forEach(function(_, i){ ch.setDatasetVisibility(i, true); });
+      ch.update();
+      renderSheet(ch);
+    };
+  }
+
+  function openSheet(ch){
+    ensureSheet();
+    activeChart = ch;
+    renderSheet(ch);
+    sheet.classList.add('open');
+  }
+
+  function charts(){
+    var out = [];
+    document.querySelectorAll('canvas').forEach(function(c){
+      var ch = Chart.getChart(c);
+      if(ch) out.push({ch: ch, c: c});
+    });
+    return out;
+  }
+
+  function sync(){
+    var pp = document.documentElement.classList.contains('phone-portrait');
+    charts().forEach(function(o){
+      var ch = o.ch, wrap = o.c.parentElement;
+      /* In-canvas legend: on for desktop/landscape, off for portrait.
+         IMPORTANT: only ever assign the LEAF (`display`). Re-assigning a
+         container (`ch.options.plugins = ch.options.plugins`) hands the
+         option-resolver proxy back to itself → RangeError recursion and a
+         broken chart on the next update. */
+      var pl = ch.options.plugins;
+      var want = !pp;
+      if(pl && pl.legend){
+        if(pl.legend.display !== want){ pl.legend.display = want; ch.update('none'); }
+      } else if(pl){
+        ch.options.plugins.legend = {display: want};   // fresh plain object
+        ch.update('none');
+      } else {
+        ch.options.plugins = {legend: {display: want}};
+        ch.update('none');
+      }
+      if(!wrap) return;
+      var btn = wrap.querySelector('.pp-legend-btn');
+      if(pp && !btn){
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pp-legend-btn';
+        btn.title = 'Chart legend';
+        btn.setAttribute('aria-label', 'Chart legend');
+        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+          'stroke-width="2.2" stroke-linecap="round"><path d="M4 5h16M4 12h10M4 19h7"/></svg>';
+        btn.addEventListener('click', function(ev){
+          ev.stopPropagation();
+          var ch2 = Chart.getChart(o.c);
+          if(ch2) openSheet(ch2);
+        });
+        wrap.appendChild(btn);
+      } else if(!pp && btn){
+        btn.remove();
+        if(sheet && sheet.classList.contains('open')) sheet.classList.remove('open');
+      }
+    });
+  }
+
+  window.__ppChartSync = function(){ try{ sync(); }catch(e){} };
+  window.__ppChartSync();
+  setInterval(window.__ppChartSync, 1200);   // charts are built after page load
+})();
+</script>
+<div class="shell">
+
+  <!-- Arrow shown when the sidebar is hidden; click to slide it open -->
+  <button class="side-arrow" id="sidebarArrow" title="Show menu" aria-label="Show menu">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+  </button>
+
+  <!-- ===================== SIDEBAR ===================== -->
+  <aside class="sidebar hidden" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark" id="sbLogo">⚡</div>
+      <div class="brand-name label-text"><span id="sbName">Hub Energy</span><small id="sbSub">Online Monitoring</small></div>
+    </div>
+
+    <div class="side-page label-text">
+      <div class="crumb">Connectivity</div>
+      <h1>Connectivity</h1>
+    </div>
+
+    <div class="side-status">
+      <span class="pill"><span class="dot live"></span> <span class="label-text">Live</span></span>
+      <span class="pill mono clock label-text" id="clock">--:--:--</span>
+    </div>
+
+    <nav class="nav">
+      
+      
+      
+      <a href="/"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M3 13h8V3H3v10Zm0 8h8v-6H3v6Zm10 0h8V11h-8v10Zm0-18v6h8V3h-8Z"/>
+        </svg>
+        <span class="label-text">Dashboard</span>
+        
+      </a>
+      
+      
+      
+      <a href="/plants"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M2 20h20"/><path d="M4 20V10l6 4V10l6 4V6h4v14"/><path d="M8 6h0"/>
+        </svg>
+        <span class="label-text">Plant</span>
+        
+      </a>
+      
+      
+      
+      <a href="/departments"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4M9 9h0M9 12h0M9 15h0"/>
+        </svg>
+        <span class="label-text">Departments</span>
+        
+      </a>
+      
+      
+      
+      <a href="/devices"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M4 4h16v12H4z"/><path d="M2 20h20"/><path d="M9 16v4"/><path d="M15 16v4"/><path d="M8 8h8"/><path d="M8 11h5"/>
+        </svg>
+        <span class="label-text">Devices</span>
+        
+      </a>
+      
+      
+      
+      <a href="/tag_mapping"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M20.6 13.4 13 21a2 2 0 0 1-2.8 0L3 13.8V4h9.8l7.8 7.6a2 2 0 0 1 0 1.8Z"/><path d="M7.5 7.5h0"/>
+        </svg>
+        <span class="label-text">Tag Mapping</span>
+        
+      </a>
+      
+      
+      
+      <a href="/datalogging"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M3 3v18h18"/><path d="M7 14l3-3 3 3 4-5"/><path d="M7 9h0"/>
+        </svg>
+        <span class="label-text">Data Logging</span>
+        
+      </a>
+      
+      
+      
+      <a href="/reports"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h8"/>
+        </svg>
+        <span class="label-text">Reports</span>
+        
+      </a>
+      
+      
+      
+      <a href="/alarms"
+         class="" id="alarmNavLink">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>
+        </svg>
+        <span class="label-text">Alarms</span>
+        <span id="alarmBadge" class="alarm-badge" style="display:none">0</span>
+      </a>
+      
+      
+      
+      <a href="/connectivity"
+         class="active" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M22 7l-10 6L2 7"/>
+        </svg>
+        <span class="label-text">Connectivity</span>
+        
+      </a>
+      
+      
+      
+      <a href="/data_editor"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z"/>
+        </svg>
+        <span class="label-text">Data Editor</span>
+        
+      </a>
+      
+      
+      
+      <a href="/usermanagement"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/>
+        </svg>
+        <span class="label-text">User Management</span>
+        
+      </a>
+      
+      
+    </nav>
+
+    <div class="side-foot">
+      <div class="side-user">
+        <span class="pill badge-role">Admin</span>
+        <span class="muted text-sm label-text side-user-name">admin</span>
+        <a href="/logout" class="btn btn-sm btn-ghost" title="Sign out">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+        </a>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ===================== MAIN ===================== -->
+  <div class="main">
+    <main class="content">
+      <!-- Company / project banner + alarm button — on EVERY page (except
+           the login page, because login.html does not extend base). -->
+      
+
+<header class="page-banner">
+  
+  <div class="pb-mark">
+    ⚡
+  </div>
+  <div class="pb-text">
+    <div class="pb-company">Hub Energy</div>
+    <div class="pb-project">Energy Monitoring</div>
+  </div>
+  
+  <div style="margin-left:auto;position:relative;z-index:2;flex:none">
+    
+<!-- Shared alarm indicator for Dashboard / Plants / Departments / Devices.
+     GREEN when there is no active fault, RED + count when there is — clicking
+     it opens the Alarm Center. The live count is pushed by the badge poller in
+     base.html (one /api/alarms/events?since_id=-1 call per page). -->
+<style>
+.alarm-live-btn{display:inline-flex;align-items:center;gap:.5rem;
+  padding:.42rem .95rem;border-radius:999px;font-size:.8rem;font-weight:800;
+  text-decoration:none;white-space:nowrap;transition:background .2s,box-shadow .2s;
+  border:1px solid transparent;line-height:1.2}
+.alarm-live-btn.alarms-off{background:#047857;color:#ffffff;border-color:#047857}
+.alarm-live-btn.alarms-on{background:#dc2626;color:#ffffff;border-color:#dc2626;
+  animation:albPop 1.5s ease-in-out infinite}
+.alarm-live-btn .alb-icon{font-size:.9rem;line-height:1}
+.alarm-live-btn .alb-count{background:#ffffff;color:#dc2626;border-radius:999px;
+  padding:1px 7px;font-size:.72rem;font-weight:900;min-width:20px;text-align:center;
+  box-shadow:0 1px 3px rgba(0,0,0,.18)}
+@keyframes albPop{0%,100%{box-shadow:0 2px 8px rgba(220,38,38,.45);transform:none}
+  50%{box-shadow:0 3px 16px rgba(220,38,38,.85);transform:translateY(-1px)}}
+@media (prefers-reduced-motion:reduce){
+  .alarm-live-btn.alarms-on{animation:none;box-shadow:0 2px 8px rgba(220,38,38,.5)}
+}
+</style>
+<a id="alarmLiveBtn" href="/alarms" class="alarm-live-btn alarms-off"
+   title="Active alarm dekhein — Alarm Center kholein">
+  <span class="alb-icon">🔔</span>
+  <span class="alb-label">Alarms</span>
+  <span id="alarmLiveCount" class="alb-count" style="display:none">0</span>
+</a>
+
+  </div>
+</header>
+
+      
+<style>
+  .cn-card{background:#ffffff;border:1px solid #dde3ec;border-radius:14px}
+  .cn-rcard{background:#f8fafc;border:1px solid #dde3ec;border-radius:12px;padding:14px}
+  .wa-mini{font-size:.66rem;color:#64748b;text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:4px}
+  .wa-box{max-height:150px;overflow-y:auto;background:#f8fafc;border:1px solid #dde3ec;border-radius:8px;padding:7px}
+  .wa-box label{display:flex;gap:7px;align-items:center;font-size:.76rem;color:#334155;padding:2px 4px;border-radius:6px;break-inside:avoid}
+  .wa-box label:hover{background:#eef2f7}
+  .svc-toggle{display:flex;align-items:center;gap:10px;background:#f8fafc;border:1px solid #dde3ec;border-radius:10px;padding:8px 14px}
+  .tog-track{position:relative;display:inline-block;width:44px;height:24px;cursor:pointer}
+  .tog-track input{opacity:0;width:0;height:0}
+</style>
+
+<div class="space-y-4" style="max-width:1200px">
+
+  <!-- ── Service toggle ── -->
+  <div class="cn-card p-5">
+    <div class="text-white font-semibold text-base mb-1">Report Delivery</div>
+    <div class="text-slate-500 text-xs mb-4">Scheduled reports are delivered by email. Turn this on to let the server send them automatically.</div>
+    <div class="flex gap-4 flex-wrap">
+      <div class="svc-toggle">
+        <span style="font-size:22px">📧</span>
+        <div>
+          <div class="text-white text-sm font-semibold">Email (SMTP)</div>
+          <div class="text-slate-500" style="font-size:.7rem">Sends Excel reports as an email attachment</div>
+        </div>
+        <label class="tog-track" style="margin-left:8px">
+          <input type="checkbox" id="emailEnabled" onchange="emailToggle(this.checked)">
+          <span id="emailSlider" style="position:absolute;inset:0;border-radius:999px;background:#cbd5e1;transition:.25s"></span>
+          <span id="emailKnob"   style="position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.25s"></span>
+        </label>
+        <span id="emailLabel" class="text-xs font-semibold" style="color:#ef4444;min-width:28px">OFF</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── SMTP Email Config ── -->
+  <div class="cn-card p-5" id="smtpCard" style="display:none">
+    <div class="flex items-center gap-3 mb-4">
+      <div style="width:42px;height:42px;border-radius:12px;background:#1e3a5f;display:flex;align-items:center;justify-content:center;font-size:22px">📧</div>
+      <div>
+        <div class="text-white font-semibold text-base">Email Setup</div>
+        <div class="text-slate-500 text-xs">Send reports from your Gmail. Enter your Gmail address and a Google App Password below.</div>
+      </div>
+    </div>
+
+    <!-- Simple Gmail box: just email + app password -->
+    <div style="background:#eef8fd;border:1px solid #bde3f5;border-radius:10px;padding:16px;margin-bottom:14px">
+      <div class="flex items-center gap-2 mb-3">
+        <span style="font-size:18px">✉️</span>
+        <span class="text-white font-semibold text-sm">Gmail (easiest)</span>
+      </div>
+      <div class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+        <div><label class="wa-mini">Your Gmail address</label>
+          <input id="gmailUser" class="inp w-full" placeholder="you@gmail.com" autocomplete="off"></div>
+        <div><label class="wa-mini">App Password (16 letters)</label>
+          <input id="gmailPass" type="password" class="inp w-full" placeholder="abcd efgh ijkl mnop" autocomplete="off"></div>
+      </div>
+      <div style="grid-column:1/-1;margin-top:10px"><label class="wa-mini">Send reports to (one email per line)</label>
+        <textarea id="gmailRecipients" class="inp w-full" rows="2" placeholder="manager@company.com&#10;admin@company.com" style="resize:vertical"></textarea></div>
+      <div class="flex gap-2 mt-3 flex-wrap">
+        <button onclick="gmailSave()" class="btn btn-amber text-sm px-4 py-2">💾 Save Gmail</button>
+        <button onclick="gmailTest()" class="btn btn-secondary text-sm px-4 py-2">✉ Send test email</button>
+        <span id="gmailMsg" class="text-xs self-center"></span>
+      </div>
+      <details style="margin-top:12px">
+        <summary class="text-slate-400 text-xs" style="cursor:pointer">❔ How do I get an App Password? (one time)</summary>
+        <div class="text-slate-400 text-xs" style="line-height:1.7;margin-top:8px">
+          A Google <b>App Password</b> lets this app send email using your Gmail. It's a
+          16-letter password made just for apps — your normal password stays private.
+          <ol style="margin:8px 0 0 18px;list-style:decimal">
+            <li>Your Google account must have <b>2-Step Verification</b> turned on
+                (myaccount.google.com → Security → 2-Step Verification).</li>
+            <li>Go to <b>myaccount.google.com/apppasswords</b></li>
+            <li>Type a name like <b>Hub Energy</b> and click <b>Create</b>.</li>
+            <li>Google shows a 16-letter password — copy it and paste it above.</li>
+          </ol>
+        </div>
+      </details>
+    </div>
+
+    <details>
+      <summary class="text-slate-400 text-xs mb-3" style="cursor:pointer">⚙ Advanced — other mail server (Outlook, company SMTP)</summary>
+    <div class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+      <div><label class="wa-mini">SMTP Host</label><input id="smtpHost" class="inp w-full" placeholder="smtp.gmail.com"></div>
+      <div><label class="wa-mini">Port</label><input id="smtpPort" type="number" class="inp w-full" value="587" placeholder="587"></div>
+      <div><label class="wa-mini">Username / Email</label><input id="smtpUser" class="inp w-full" placeholder="you@gmail.com"></div>
+      <div><label class="wa-mini">Password / App password</label><input id="smtpPass" type="password" class="inp w-full" placeholder="••••••••"></div>
+      <div><label class="wa-mini">From address (optional)</label><input id="smtpFrom" class="inp w-full" placeholder="leave blank = use username"></div>
+      <div style="grid-column:1/-1"><label class="wa-mini">Default recipients (one email per line)</label>
+        <textarea id="smtpRecipients" class="inp w-full" rows="3" placeholder="manager@company.com&#10;admin@company.com" style="resize:vertical"></textarea></div>
+    </div>
+    <div class="flex gap-2 mt-3 flex-wrap">
+      <button onclick="smtpSave()" class="btn btn-amber text-sm px-4 py-2">💾 Save SMTP</button>
+      <button onclick="smtpTest()" class="btn btn-secondary text-sm px-4 py-2">✉ Send test email</button>
+      <span id="smtpMsg" class="text-xs self-center"></span>
+    </div>
+    </details>
+  </div>
+
+  <!-- ── Scheduled Reports ── -->
+  <div class="cn-card p-5">
+    <div class="flex items-center justify-between flex-wrap gap-2">
+      <div>
+        <div class="text-white font-semibold text-base">Scheduled Reports</div>
+        <div class="text-slate-500 text-xs">Each report is built like the Reports page and emailed every day at its configured time as an Excel file. Period: <b>Daily</b> = current month per day, <b>Monthly</b> = current year per month, <b>Yearly</b> = all years. Empty cells = 0.</div>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="waAddReport()" class="btn btn-secondary text-xs px-3 py-1.5">+ Add report</button>
+      </div>
+    </div>
+    <div id="waReports" class="mt-4 space-y-3"></div>
+    <div class="mt-4 flex items-center gap-3 flex-wrap">
+      <button onclick="waSave()" class="btn btn-amber text-sm px-5 py-2">💾 Save all</button>
+      <span id="waMsg" class="text-xs"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');
+let _depts=[], _meters=[], _tags=[], _reports=[], _dirty=false;
+// Plant drop-down data for the Add-Report card (access-scoped, one call).
+let _plants=[], _meterPlant={}, _deptByName={};
+
+/* ── Email service toggle ── */
+function _applyEmailToggle(enabled){
+  const cb=document.getElementById('emailEnabled'); if(cb) cb.checked=!!enabled;
+  const s=document.getElementById('emailSlider'), k=document.getElementById('emailKnob'), l=document.getElementById('emailLabel');
+  if(s) s.style.background = enabled?'#16a34a':'#cbd5e1';
+  if(k) k.style.transform  = enabled?'translateX(20px)':'translateX(0)';
+  if(l){ l.textContent=enabled?'ON':'OFF'; l.style.color=enabled?'#4ade80':'#ef4444'; }
+  const card=document.getElementById('smtpCard');
+  if(card) card.style.display=enabled?'block':'none';
+}
+async function emailToggle(enabled){
+  _applyEmailToggle(enabled);
+  await _quickSave({email_enabled:enabled});
+  _showMsg(enabled?'Email delivery ENABLED.':'Email delivery DISABLED — scheduled reports will not be sent.', enabled?'#4ade80':'#fca5a5');
+}
+
+async function _quickSave(extra){
+  try{
+    await fetch('/api/connectivity/reports',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({reports:_reports, ...extra})});
+  }catch(e){}
+}
+function _showMsg(txt,col,dur=4000){
+  const m=document.getElementById('waMsg'); if(!m) return;
+  m.textContent=txt; m.style.color=col; setTimeout(()=>m.textContent='',dur);
+}
+
+async function waRefresh(){
+  let d={}; try{ d=await fetch('/api/connectivity/status').then(r=>r.json()); }catch(e){}
+  if(typeof d.email_enabled!=='undefined') _applyEmailToggle(d.email_enabled);
+  if(d.email_smtp){ _fillSmtp(d.email_smtp); _fillGmail(d.email_smtp); }
+  if(d.reports && !_dirty){ _reports=JSON.parse(JSON.stringify(d.reports)); _renderReports(); }
+}
+
+/* Fields the admin has focused or edited are never overwritten by a refresh —
+   losing half-typed credentials because a background load landed is maddening. */
+const _EDITABLE=['gmailUser','gmailPass','gmailRecipients','smtpHost','smtpPort',
+                 'smtpUser','smtpPass','smtpFrom','smtpRecipients'];
+const _touched=new Set();
+_EDITABLE.forEach(id=>{
+  const el=document.getElementById(id); if(!el) return;
+  el.addEventListener('input',()=>_touched.add(id));
+});
+function _setVal(id,val){
+  const el=document.getElementById(id);
+  if(!el) return;
+  if(_touched.has(id) || document.activeElement===el) return;
+  el.value = val;
+}
+function _clearTouched(){ _touched.clear(); }   // called after a successful save
+
+/* ── SMTP ── */
+function _fillSmtp(s){
+  _setVal('smtpHost', s.host||'');
+  _setVal('smtpPort', s.port||587);
+  _setVal('smtpUser', s.user||'');
+  if(s.password) _setVal('smtpPass', s.password);
+  _setVal('smtpFrom', s.from_addr||'');
+  _setVal('smtpRecipients', (s.recipients||[]).join('\n'));
+}
+async function smtpSave(){
+  const g=id=>document.getElementById(id);
+  const smtp={
+    host:g('smtpHost').value.trim(), port:parseInt(g('smtpPort').value)||587,
+    user:g('smtpUser').value.trim(), password:g('smtpPass').value,
+    from_addr:g('smtpFrom').value.trim(),
+    recipients:g('smtpRecipients').value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean)
+  };
+  const m=document.getElementById('smtpMsg');
+  m.textContent='Saving…'; m.style.color='#93c5fd';
+  const r=await fetch('/api/connectivity/reports',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email_smtp:smtp, reports:_reports,
+                         email_enabled:document.getElementById('emailEnabled').checked})}).then(r=>r.json()).catch(()=>({}));
+  m.style.color=r.ok?'#10b981':'#f59e0b'; m.textContent=r.ok?'SMTP saved ✓':'Save failed';
+  if(r.ok) _clearTouched();
+  setTimeout(()=>m.textContent='',3000);
+}
+async function smtpTest(){
+  const m=document.getElementById('smtpMsg'); m.textContent='Sending test email…'; m.style.color='#93c5fd';
+  await smtpSave();
+  const r=await fetch('/api/connectivity/test_email',{method:'POST'}).then(r=>r.json()).catch(()=>({ok:false,error:'network error'}));
+  m.style.color=r.ok?'#10b981':'#f59e0b'; m.textContent=r.ok?('✓ '+r.detail):('✗ '+(r.error||r.detail||'failed'));
+  setTimeout(()=>m.textContent='',6000);
+}
+
+/* ── Gmail (simple): user only enters email + app password ── */
+function _fillGmail(s){
+  // Only mirror into the simple box when the saved config IS Gmail.
+  const isGmail=(s.host||'').toLowerCase().includes('gmail');
+  _setVal('gmailUser', isGmail ? (s.user||'') : '');
+  if(s.password && isGmail) _setVal('gmailPass', s.password);
+  _setVal('gmailRecipients', (s.recipients||[]).join('\n'));
+}
+async function gmailSave(){
+  const g=id=>document.getElementById(id);
+  const user=g('gmailUser').value.trim();
+  const pass=g('gmailPass').value.replace(/\s+/g,'');   // app passwords are shown with spaces
+  const m=document.getElementById('gmailMsg');
+  if(!user || !pass){ m.style.color='#f59e0b'; m.textContent='Enter Gmail and App Password'; return; }
+  // Gmail's server settings are fixed — fill them automatically.
+  const smtp={
+    host:'smtp.gmail.com', port:587, user:user, password:pass, from_addr:user,
+    recipients:g('gmailRecipients').value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean)
+  };
+  m.textContent='Saving…'; m.style.color='#93c5fd';
+  const r=await fetch('/api/connectivity/reports',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email_smtp:smtp, reports:_reports, email_enabled:true})}).then(r=>r.json()).catch(()=>({}));
+  m.style.color=r.ok?'#10b981':'#f59e0b'; m.textContent=r.ok?'Gmail saved ✓':'Save failed';
+  // Saved values are now the source of truth again, so allow mirroring.
+  if(r.ok){ _clearTouched(); _fillSmtp(smtp); }
+  setTimeout(()=>m.textContent='',3000);
+}
+async function gmailTest(){
+  const m=document.getElementById('gmailMsg'); m.textContent='Sending test email…'; m.style.color='#93c5fd';
+  await gmailSave();
+  const r=await fetch('/api/connectivity/test_email',{method:'POST'}).then(r=>r.json()).catch(()=>({ok:false,error:'network error'}));
+  m.style.color=r.ok?'#10b981':'#f59e0b'; m.textContent=r.ok?('✓ '+(r.detail||'sent')):('✗ '+(r.error||r.detail||'failed'));
+  setTimeout(()=>m.textContent='',6000);
+}
+
+/* ── Reports ── */
+function waAddReport(){
+  _reports.push({label:'',report_for:'department',departments:[],meters:[],
+    tags:['Total kWh'],period:'daily',time:'08:00',enabled:true,email_recipients:[]});
+  _dirty=true; _renderReports();
+}
+function _renderReports(){
+  const w=document.getElementById('waReports');
+  if(!_reports.length){ w.innerHTML='<div class="text-slate-500 text-sm py-4">No reports yet — click "+ Add report".</div>'; return; }
+  w.innerHTML=_reports.map((r,i)=>_reportCard(r,i)).join('');
+}
+function _reportCard(r,i){
+  const isDept=(r.report_for||'department')==='department';
+  const emailRecipStr=(r.email_recipients||[]).join(', ');
+  return `<div class="cn-rcard">
+    <div class="flex items-center gap-2 flex-wrap">
+      <input class="inp text-sm font-medium" style="min-width:160px" placeholder="Report name" value="${esc(r.label)}" onchange="_set(${i},'label',this.value)">
+      <label class="flex items-center gap-1 text-xs text-slate-300 ml-1"><input type="checkbox" ${r.enabled!==false?'checked':''} onchange="_set(${i},'enabled',this.checked)"> on</label>
+      <button onclick="waSendNow(${i})" class="btn btn-secondary text-xs px-3 py-1 ml-auto">Send now</button>
+      <button onclick="_del(${i})" class="text-red-400 text-sm px-2" title="Remove">✕</button>
+    </div>
+
+    <div class="mt-2 p-3 rounded-lg" style="background:#eef8fd;border:1px solid #bde3f5">
+      <span class="wa-mini" style="margin-bottom:6px">Email recipients</span>
+      <input class="inp text-xs w-full" placeholder="Leave blank to use the default recipients from Email Setup" value="${esc(emailRecipStr)}" onchange="_setEmailRecip(${i},this.value)">
+    </div>
+
+    <div class="grid gap-3 mt-3" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+      <div><span class="wa-mini">Report for</span>
+        <select class="inp text-sm w-full" onchange="_set(${i},'report_for',this.value)">
+          <option value="department" ${isDept?'selected':''}>Department</option>
+          <option value="meter" ${!isDept?'selected':''}>Meter</option></select></div>
+      <div><span class="wa-mini">Period</span>
+        <select class="inp text-sm w-full" onchange="_set(${i},'period',this.value)">
+          <option value="daily" ${r.period==='daily'?'selected':''}>Daily</option>
+          <option value="monthly" ${r.period==='monthly'?'selected':''}>Monthly</option>
+          <option value="yearly" ${r.period==='yearly'?'selected':''}>Yearly</option></select></div>
+      <div><span class="wa-mini">Send time</span>
+        <input type="time" class="inp text-sm w-full" style="color-scheme:light" value="${esc(r.time||'08:00')}" onchange="_set(${i},'time',this.value)"></div>
+    </div>
+    <div class="grid gap-3 mt-3" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+      <div><span class="wa-mini">Plant</span>
+        <select class="inp text-sm w-full" onchange="_setPlant(${i},this.value)">
+          <option value="" ${!r.plant?'selected':''}>-- All plants --</option>
+          ${_plants.map(p=>`<option value="${esc(p.name)}" ${r.plant===p.name?'selected':''}>${esc(p.name)}</option>`).join('')}
+        </select></div>
+      ${isDept?`<div><span class="wa-mini">Departments (${(r.departments||[]).length||(r.plant?'all in plant':'all')})</span>${_deptBox(i,r)}</div>`:''}
+      <div><span class="wa-mini">Meters ${isDept?'(optional — subset)':''} (${(r.meters||[]).length||(isDept?(r.plant?'all in plant':'all in dept'):'none')})</span>${_meterBox(i,r)}</div>
+      <div><span class="wa-mini">Tags (${(r.tags||[]).length})</span>${_tagBox(i,r)}</div>
+    </div>
+  </div>`;
+}
+/* Plant pick: keep only the departments / meters that belong to it, so the
+   stored report can never silently contradict the drop-down. */
+function _setPlant(i,v){
+  _dirty=true; _reports[i].plant=v||'';
+  if(v){
+    const okD=new Set(_deptByName[v]||[]);
+    _reports[i].departments=(_reports[i].departments||[]).filter(d=>okD.has(d));
+    const okM=new Set(_meters.filter(m=>String(_meterPlant[String(m.id)]||'')
+      .split(',').map(s=>s.trim()).includes(v)).map(m=>String(m.id)));
+    _reports[i].meters=(_reports[i].meters||[]).filter(id=>okM.has(String(id)));
+  }
+  _renderReports();
+}
+function _deptBox(i,r){ const sel=new Set(r.departments||[]);
+  const pn=r.plant||'';
+  const list = pn ? (_deptByName[pn]||[]) : _depts;
+  return `<div class="wa-box">${list.map(d=>`<label><input type="checkbox" ${sel.has(d)?'checked':''} onchange="_pick(${i},'departments','${encodeURIComponent(d)}',this.checked)"> ${esc(d)}</label>`).join('')||'<span class="text-xs text-slate-500">none in this plant</span>'}</div>`; }
+function _tagBox(i,r){ const sel=new Set(r.tags||[]);
+  return `<div class="wa-box" style="columns:2">${_tags.map(t=>`<label><input type="checkbox" ${sel.has(t)?'checked':''} onchange="_pick(${i},'tags','${encodeURIComponent(t)}',this.checked)"> ${esc(t)}</label>`).join('')}</div>`; }
+function _meterBox(i,r){ const sel=new Set((r.meters||[]).map(Number));
+  const isDept=(r.report_for||'department')==='department'; const selDepts=new Set(r.departments||[]);
+  const depsOf=m=>(m.departments&&m.departments.length)?m.departments:[m.department||'\u2014 Unassigned \u2014'];
+  let list=_meters;
+  const pn=r.plant||'';
+  if(pn) list=list.filter(m=>String(_meterPlant[String(m.id)]||'').split(',').map(s=>s.trim()).includes(pn));
+  if(isDept && selDepts.size) list=list.filter(m=>depsOf(m).some(d=>selDepts.has(d)));
+  const byD={};
+  list.forEach(m=>{
+    // Show a meter under EVERY one of its departments (a meter can belong to
+    // more than one, e.g. shared solar meters) — but only the ones currently
+    // selected when a department filter is active, so the list stays tidy.
+    const ds = depsOf(m);
+    const showDs = (isDept && selDepts.size) ? ds.filter(d=>selDepts.has(d)) : ds;
+    showDs.forEach(d=>{ (byD[d]=byD[d]||[]).push(m); });
+  });
+  let h=`<input class="inp text-xs w-full mb-1" placeholder="Search meters…" oninput="_mFilter(${i},this.value)">`;
+  h+=`<div class="wa-box" id="mBox${i}">`;
+  Object.keys(byD).forEach(d=>{ h+=`<div class="wa-mini" style="margin:3px 0 1px;color:#475569">${esc(d)}</div>`;
+    h+=byD[d].map(m=>`<label data-n="${esc((m.name||'').toLowerCase())}"><input type="checkbox" ${sel.has(Number(m.id))?'checked':''} onchange="_pickM(${i},${m.id},this.checked)"> ${esc(m.name)}</label>`).join(''); });
+  h+=`</div>`; return h; }
+function _mFilter(i,q){ q=(q||'').toLowerCase(); document.querySelectorAll(`#mBox${i} label`).forEach(l=>{ l.style.display=(!q||(l.getAttribute('data-n')||'').includes(q))?'flex':'none'; }); }
+function _set(i,k,v){ _reports[i][k]=v; _dirty=true; if(k==='report_for') _renderReports(); }
+function _setEmailRecip(i,v){ _dirty=true; _reports[i].email_recipients=v.split(',').map(x=>x.trim()).filter(Boolean); }
+function _pick(i,key,encv,on){ const v=decodeURIComponent(encv); _dirty=true; const s=new Set(_reports[i][key]||[]); on?s.add(v):s.delete(v); _reports[i][key]=[...s]; if(key==='departments') _renderReports(); }
+function _pickM(i,id,on){ _dirty=true; const s=new Set((_reports[i].meters||[]).map(Number)); on?s.add(Number(id)):s.delete(Number(id)); _reports[i].meters=[...s]; }
+function _del(i){ _reports.splice(i,1); _dirty=true; _renderReports(); }
+
+async function waSave(){
+  const g=id=>document.getElementById(id);
+  const smtp={host:g('smtpHost').value.trim(), port:parseInt(g('smtpPort').value)||587,
+    user:g('smtpUser').value.trim(), password:g('smtpPass').value,
+    from_addr:g('smtpFrom').value.trim(),
+    recipients:(g('smtpRecipients').value||'').split('\n').map(x=>x.trim()).filter(Boolean)};
+  const body={reports:_reports, email_enabled:g('emailEnabled').checked, email_smtp:smtp};
+  const r=await fetch('/api/connectivity/reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json());
+  _dirty=false; _reports=r.reports||[]; _renderReports();
+  _showMsg('Saved ✓','#10b981',2500);
+}
+async function waSendNow(i){
+  if(_dirty){ await waSave(); }
+  const rid=_reports[i]&&_reports[i].id;
+  if(!rid){ alert('Save first, then Send now.'); return; }
+  const m=document.getElementById('waMsg'); m.style.color='#93c5fd'; m.textContent='Sending '+(_reports[i].label||'')+'…';
+  const r=await fetch('/api/connectivity/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({report_id:rid})}).then(r=>r.json());
+  m.style.color=r.ok?'#10b981':'#f59e0b'; m.textContent=r.ok?('✓ '+r.detail):('✗ '+(r.detail||r.error||'')); setTimeout(()=>m.textContent='',6000);
+}
+
+// Init
+(async()=>{
+  const fo=await fetch('/api/connectivity/filter_options').then(r=>r.json()).catch(()=>({}));
+  _depts=fo.departments||[]; _meters=fo.meters||[]; _tags=fo.tags||[];
+  // Plant data for the Add-Report plant drop-down (access-scoped in one call)
+  try{
+    const pf=await fetch('/api/plants/filters').then(r=>r.json());
+    _plants=pf.plants||[]; _meterPlant=pf.meter_plant||{}; _deptByName={};
+    _plants.forEach(p=>{ _deptByName[p.name]=(pf.dept_map||{})[String(p.id)]||[]; });
+  }catch(e){ _plants=[]; _meterPlant={}; _deptByName={}; }
+  await waRefresh();
+  // Deliberately NO polling loop here. The old page refreshed every 15s to pick
+  // up the WhatsApp QR code and connection state; with that gone there is
+  // nothing live left to poll, and re-running waRefresh() overwrote whatever the
+  // admin was halfway through typing into the SMTP boxes.
+})();
+</script>
+
+    </main>
+  </div>
+</div>
+
+<div id="toasts"></div>
+<script>window.CURRENT_ROLE = "Admin";</script>
+<script>
+// Dark mode only
+document.documentElement.setAttribute('data-theme', 'light');
+// Load company branding into the sidebar
+(async()=>{
+  try{
+    const b=await fetch('/api/branding').then(r=>r.json());
+    if(b.name){ const e=document.getElementById('sbName'); if(e) e.textContent=b.name; document.title=b.name; }
+    if(b.subtitle!==undefined){ const e=document.getElementById('sbSub'); if(e) e.textContent=b.subtitle; }
+    if(b.logo){ const e=document.getElementById('sbLogo'); if(e) e.innerHTML='<img src="'+b.logo+'" style="width:100%;height:100%;object-fit:cover;border-radius:inherit">';
+      const f=document.getElementById('favicon'); if(f) f.setAttribute('href', b.logo); }
+    if(b.sidebarBg){
+      const s=document.querySelector('.sidebar');
+      if(s){
+        s.style.background=b.sidebarBg;
+        // Auto text-contrast: relative luminance of the picked hex decides
+        // whether the sidebar needs light text (dark background) or the
+        // normal dark text (light background) — so any color an admin
+        // picks stays readable, they never have to think about contrast.
+        const m=/^#([0-9a-f]{6})$/i.exec(b.sidebarBg);
+        if(m){
+          const n=parseInt(m[1],16), r=(n>>16)&255, g=(n>>8)&255, bl=n&255;
+          const lum=(0.2126*r+0.7152*g+0.0722*bl)/255;
+          s.classList.toggle('on-dark', lum<0.5);
+        }
+      }
+    }
+  }catch(e){}
+})();
+</script>
+
+<!-- Sidebar alarm badge — keeps the live ACTIVE count. Popup fault cards were
+     REMOVED: every meter / department / plant card already shows its own 🔔
+     count, so a second notification is not needed. -->
+<style>
+.alarm-badge{margin-left:auto;background:#ef4444;color:#fff;border-radius:999px;
+  font-size:.62rem;font-weight:800;padding:1px 6px;min-width:18px;text-align:center}
+
+/* Card alarm badge — the small 🔔 pill on meter / department / plant cards.
+   Shows ONLY while that card has at least one ACTIVE alarm, with the count
+   next to the bell so the fault is visible at a glance. */
+.alm-badge{display:inline-flex;align-items:center;gap:3px;flex:none;
+  background:#ef4444;color:#fff;border-radius:999px;font-size:.64rem;
+  font-weight:800;padding:2px 7px;line-height:1.1;text-decoration:none;
+  box-shadow:0 2px 6px rgba(239,68,68,.45);
+  animation:almPulse 1.6s ease-in-out infinite}
+.alm-badge .b{font-size:.7rem;line-height:1}
+@keyframes almPulse{0%,100%{box-shadow:0 2px 6px rgba(239,68,68,.45)}
+  50%{box-shadow:0 2px 12px rgba(239,68,68,.85)}}
+@media (prefers-reduced-motion:reduce){.alm-badge{animation:none}}
+</style>
+<script>
+/* Alarm indicator client — nav badge + the shared page button. No popups.
+   Since the button exists on 4 pages, ONE poll keeps every indicator in sync. */
+(function(){
+  const badge = document.getElementById('alarmBadge');     // sidebar (Alarms page)
+  const btn   = document.getElementById('alarmLiveBtn');   // shared page button
+  if (!badge && !btn) return;
+  async function poll(){
+    try{
+      // since_id=-1 → the API returns only active_count; no events are replayed
+      const r = await fetch('/api/alarms/events?since_id=-1');
+      if (r.status === 403 || !r.ok) return;
+      const d = await r.json();
+      const n = d.active_count || 0;
+      const txt = n > 99 ? '99+' : String(n);
+      if (badge){
+        badge.style.display = n > 0 ? '' : 'none';
+        badge.textContent = txt;
+      }
+      if (btn){
+        // 0 faults → green; any fault → red (pulse) with the count pill
+        btn.classList.toggle('alarms-on',  n > 0);
+        btn.classList.toggle('alarms-off', n === 0);
+        const c = document.getElementById('alarmLiveCount');
+        if (c){ c.style.display = n > 0 ? '' : 'none'; c.textContent = txt; }
+      }
+    }catch(e){}
+  }
+  poll();
+  setInterval(poll, 10000);
+})();
+</script>
+
+<script src="/static/js/app.js"></script>
+
+
+<!-- (The "Dashboard is landscape only" popup + its rotate-detection script
+     used to live here. The dashboard now renders in portrait too, so there
+     is nothing to intercept — the nav link works like every other link.) -->
+</body>
+</html>

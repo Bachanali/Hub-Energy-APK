@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script>document.addEventListener('contextmenu', e => e.preventDefault());</script>
+  <!-- Reaching the login page means any "browser was closed" stamp left by the
+       open-tab tracker in base.html has done its job, so clear it here. Without
+       this, logging back in would hit the same stamp and bounce to /logout
+       again, looping. Tabs still listed as open are left alone. -->
+  <script>try{ localStorage.removeItem('hub_closed'); }catch(_){}</script>
+  <title>Sign in</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%23f59e0b'/%3E%3Cpath%20d='M17.5%204%208%2018h6l-1.5%2010L24%2013h-6z'%20fill='%231a1206'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/vendor/tailwind.min.css">
+  <link rel="stylesheet" href="/static/vendor/fonts.css">
+  <link rel="stylesheet" href="/static/css/style.css">
+  <style>
+    html,body{background:#eef2f7 !important;height:100%}
+    body{overflow:hidden}
+    .login-shell{min-height:100vh;display:flex}
+
+    /* ---- Left: branded SCADA hero panel --------------------------- */
+    .hero{
+      flex:1 1 58%;position:relative;overflow:hidden;
+      background:linear-gradient(155deg,#0b1220 0%,#101b2e 55%,#0d1826 100%);
+      display:flex;flex-direction:column;justify-content:space-between;
+      padding:36px 44px;color:#e6edf7;
+    }
+    @media (max-width:900px){
+      body{overflow:auto}
+      .login-shell{flex-direction:column;min-height:100svh}
+      .hero{display:flex;flex:none;padding:22px 20px 18px;gap:14px}
+      .hero-mid{margin:0}
+      .hero-headline{font-size:1.55rem;max-width:none;margin-bottom:6px}
+      .hero-sub{font-size:.8rem;max-width:none;margin-bottom:14px;line-height:1.5}
+      .hero-features{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;margin-bottom:4px}
+      .hero-feature{font-size:.72rem;gap:8px;align-items:flex-start}
+      .hero-feature .ico{width:20px;height:20px;font-size:.64rem;margin-top:1px}
+      .hero-gauges{gap:10px;margin-top:14px;justify-content:space-between}
+      .hero-gauge{width:calc((100% - 20px)/3);max-width:96px}
+      .hero-gauge .val{font-size:.72rem}
+      .hero-gauge .lbl{font-size:.54rem}
+      .hero-foot-row{padding-top:10px}
+      .hero-clock .t{font-size:1rem}
+      .hero-clock .d{font-size:.62rem}
+      .form-panel{flex:1 1 auto;min-width:0;padding:18px 16px 28px;align-items:flex-start}
+      .login-card{max-width:none;padding:24px 20px;border-radius:16px}
+      .login-card-head{margin-bottom:20px}
+      .login-card-head h1{font-size:1.25rem}
+    }
+    @media (max-width:420px){
+      .hero{padding:18px 16px 14px}
+      .hero-headline{font-size:1.35rem}
+      .hero-features{grid-template-columns:1fr;gap:7px}
+      .hero-gauges{gap:8px}
+    }
+    .hero-grid{position:absolute;inset:0;opacity:.5;
+      background:
+        linear-gradient(rgba(148,197,253,.06) 1px, transparent 1px) 0 0/44px 44px,
+        linear-gradient(90deg, rgba(148,197,253,.06) 1px, transparent 1px) 0 0/44px 44px;}
+    .hero-glow{position:absolute;inset:0;
+      background:
+        radial-gradient(700px 420px at 12% 8%, rgba(180,83,9,.22), transparent 60%),
+        radial-gradient(800px 500px at 92% 95%, rgba(14,116,144,.22), transparent 60%);}
+    .hero-top,.hero-bottom{position:relative;z-index:1}
+    .hero-mid{position:relative;z-index:1;margin:auto 0}
+    .hero-brand{display:flex;align-items:center;gap:12px}
+    .hero-logo{width:44px;height:44px;border-radius:11px;flex:none;
+      background:linear-gradient(135deg,#f59e0b,#b45309);
+      display:flex;align-items:center;justify-content:center;font-size:1.3rem;
+      box-shadow:0 6px 18px rgba(180,83,9,.4);overflow:hidden}
+    .hero-logo img{width:100%;height:100%;object-fit:cover}
+    .hero-brand-name{font-weight:800;font-size:1.05rem;letter-spacing:.01em;color:#fff}
+    .hero-brand-tag{font-size:.68rem;color:#7d92b3;text-transform:uppercase;letter-spacing:.14em;font-weight:700}
+    .hero-clock{text-align:right;font-family:'JetBrains Mono',monospace}
+    .hero-clock .t{font-size:1.15rem;font-weight:700;color:#fff;letter-spacing:.03em}
+    .hero-clock .d{font-size:.68rem;color:#7d92b3;margin-top:1px}
+
+    .hero-headline{font-size:2.15rem;font-weight:800;line-height:1.18;letter-spacing:-.01em;
+      max-width:480px;margin-bottom:10px}
+    .hero-headline .accent{background:linear-gradient(120deg,#f59e0b,#fbbf24);
+      -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+    .hero-sub{color:#9fb0c9;font-size:.92rem;max-width:420px;line-height:1.6;margin-bottom:26px}
+    .hero-features{display:flex;flex-direction:column;gap:9px;margin-bottom:8px}
+    .hero-feature{display:flex;align-items:center;gap:10px;font-size:.82rem;color:#cbd7ea}
+    .hero-feature .ico{width:22px;height:22px;border-radius:6px;flex:none;
+      background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.3);
+      display:flex;align-items:center;justify-content:center;font-size:.72rem;color:#fbbf24}
+
+    /* Decorative instrument gauges — same visual language as the live
+       device dashboards (bezel, zones, needle, glass), static values here
+       purely to signal "this is a real-time energy SCADA" at a glance. */
+    .hero-gauges{display:flex;gap:14px;margin-top:22px}
+    .hero-gauge{width:88px;text-align:center}
+    .hero-gauge svg{width:100%;filter:drop-shadow(0 4px 8px rgba(0,0,0,.35))}
+    .hero-gauge .lbl{font-size:.6rem;color:#7d92b3;text-transform:uppercase;
+      letter-spacing:.08em;font-weight:700;margin-top:4px}
+    .hero-gauge .val{font-family:'JetBrains Mono',monospace;font-size:.78rem;font-weight:700}
+
+    .hero-status{display:flex;align-items:center;gap:8px;font-size:.72rem;
+      color:#8fd6ae;font-weight:600;letter-spacing:.03em}
+    .hero-status .dot{width:7px;height:7px;border-radius:50%;background:#22c55e;
+      box-shadow:0 0 8px #22c55e;animation:heroPulse 1.8s ease-in-out infinite}
+    @keyframes heroPulse{0%,100%{opacity:1}50%{opacity:.4}}
+    .hero-foot-row{display:flex;justify-content:space-between;align-items:center;
+      border-top:1px solid rgba(148,197,253,.12);padding-top:16px}
+    .hero-foot-note{font-size:.68rem;color:#5c6d88}
+
+    /* ---- Right: login form panel ----------------------------------- */
+    .form-panel{flex:1 1 42%;min-width:340px;display:flex;align-items:center;
+      justify-content:center;position:relative;background:#f7f9fc;padding:32px;overflow:hidden}
+    .form-panel::before{content:'';position:absolute;inset:0;opacity:.6;
+      background:
+        radial-gradient(500px 320px at 88% 8%, rgba(180,83,9,.05), transparent 60%),
+        linear-gradient(rgba(15,23,41,.02) 1px, transparent 1px) 0 0/44px 44px,
+        linear-gradient(90deg, rgba(15,23,41,.02) 1px, transparent 1px) 0 0/44px 44px;}
+    .login-card{width:100%;max-width:360px;position:relative;z-index:1;
+      background:#ffffff;border:1px solid #e2e8f0;border-radius:18px;
+      padding:34px 32px;box-shadow:0 1px 2px rgba(15,23,41,.04), 0 20px 50px -20px rgba(15,23,41,.15)}
+    .login-card-head{margin-bottom:28px}
+    .login-card-head .accent-bar{width:34px;height:4px;border-radius:2px;
+      background:linear-gradient(90deg,#f59e0b,#d97706);margin-bottom:14px}
+    .login-card-head h1{font-size:1.4rem;font-weight:800;color:#0f1729;margin:0 0 4px}
+    .login-card-head p{font-size:.84rem;color:#64748b;margin:0}
+    .login-field{margin-bottom:16px}
+    .login-field label{display:block;color:#64748b;font-size:.72rem;font-weight:700;
+      text-transform:uppercase;letter-spacing:1px;margin-bottom:6px}
+    .login-field .field-wrap{position:relative}
+    .login-field .field-ico{position:absolute;left:13px;top:50%;transform:translateY(-50%);
+      color:#94a3b8;font-size:.9rem;pointer-events:none}
+    .login-field input{width:100%;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;
+      color:#0f1729;padding:12px 14px 12px 38px;font-size:.92rem;
+      transition:border .15s, box-shadow .15s}
+    .login-field input:focus{outline:none;border-color:#b45309;box-shadow:0 0 0 3px rgba(180,83,9,.14)}
+    .login-btn{width:100%;background:linear-gradient(135deg,#f59e0b,#d97706);color:#1a1206;
+      font-weight:800;font-size:.95rem;border:none;border-radius:10px;padding:13px;cursor:pointer;
+      margin-top:6px;transition:transform .1s, box-shadow .15s;
+      box-shadow:0 8px 22px rgba(180,83,9,.28)}
+    .login-btn:hover{transform:translateY(-1px);box-shadow:0 12px 28px rgba(180,83,9,.38)}
+    .login-btn:active{transform:translateY(0)}
+    .login-card-foot{text-align:center;margin-top:22px;color:#94a3b8;font-size:.7rem;letter-spacing:.3px}
+    .mobile-brand{display:none;align-items:center;gap:10px;margin-bottom:26px}
+    /* Hero is shown on mobile too now, so the duplicate mobile brand stays hidden. */
+    .mobile-brand .lg{width:38px;height:38px;border-radius:9px;
+      background:linear-gradient(135deg,#f59e0b,#b45309);display:flex;align-items:center;
+      justify-content:center;font-size:1.1rem;overflow:hidden}
+    .mobile-brand .lg img{width:100%;height:100%;object-fit:cover}
+    .mobile-brand .nm{font-weight:800;color:#0f1729;font-size:1.02rem}
+  </style>
+</head>
+<body>
+<div class="login-shell">
+
+  <!-- Left hero panel -->
+  <div class="hero">
+    <div class="hero-grid"></div>
+    <div class="hero-glow"></div>
+
+    <div class="hero-top" style="display:flex;justify-content:space-between;align-items:flex-start">
+      <div class="hero-brand">
+        <div class="hero-logo" id="heroLogo">⚡</div>
+        <div>
+          <div class="hero-brand-name" id="heroBrandName">Hub Energy</div>
+          <div class="hero-brand-tag">SCADA Platform</div>
+        </div>
+      </div>
+      <div class="hero-clock">
+        <div class="t" id="heroTime">--:--:--</div>
+        <div class="d" id="heroDate">-- --- ----</div>
+      </div>
+    </div>
+
+    <div class="hero-mid">
+      <div class="hero-headline">Real-time energy<br>monitoring<span class="accent">, unified.</span></div>
+      <div class="hero-sub">Live meter readings, department-level analytics, and automated reporting — all in one control room view.</div>
+      <div class="hero-features">
+        <div class="hero-feature"><span class="ico">⚡</span> Live data from every connected meter</div>
+        <div class="hero-feature"><span class="ico">📊</span> Department &amp; multi-site energy analytics</div>
+        <div class="hero-feature"><span class="ico">🔔</span> Automated scheduled email reports</div>
+        <div class="hero-feature"><span class="ico">🔒</span> Secure, role-based access control</div>
+      </div>
+      <div class="hero-gauges" aria-hidden="true">
+        <div class="hero-gauge">
+          <svg viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="45.5" fill="none" stroke="#334155" stroke-width="2"/>
+            <circle cx="50" cy="50" r="37" fill="#111c2e"/>
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#1e3a2e" stroke-width="7" stroke-linecap="round"
+              stroke-dasharray="188.5 251.3" transform="rotate(135 50 50)"/>
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#f59e0b" stroke-width="7" stroke-linecap="round"
+              stroke-dasharray="103.7 251.3" transform="rotate(135 50 50)"/>
+            <polygon points="26.67,73.33 43.64,53.54 54.95,45.05 46.46,56.36" fill="#f59e0b" transform="rotate(148.5 50 50)"/>
+            <circle cx="50" cy="50" r="4.2" fill="#334155" stroke="#0f172a" stroke-width="1"/>
+          </svg>
+          <div class="val" style="color:#fbbf24">842 kW</div>
+          <div class="lbl">Active Power</div>
+        </div>
+        <div class="hero-gauge">
+          <svg viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="45.5" fill="none" stroke="#334155" stroke-width="2"/>
+            <circle cx="50" cy="50" r="37" fill="#0e1a2b"/>
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#1e3a2e" stroke-width="7" stroke-linecap="round"
+              stroke-dasharray="188.5 251.3" transform="rotate(135 50 50)"/>
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#22d3ee" stroke-width="7" stroke-linecap="round"
+              stroke-dasharray="128.2 251.3" transform="rotate(135 50 50)"/>
+            <polygon points="26.67,73.33 43.64,53.54 54.95,45.05 46.46,56.36" fill="#22d3ee" transform="rotate(183.6 50 50)"/>
+            <circle cx="50" cy="50" r="4.2" fill="#334155" stroke="#0f172a" stroke-width="1"/>
+          </svg>
+          <div class="val" style="color:#67e8f9">415 V</div>
+          <div class="lbl">Line Voltage</div>
+        </div>
+        <div class="hero-gauge">
+          <svg viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="45.5" fill="none" stroke="#334155" stroke-width="2"/>
+            <circle cx="50" cy="50" r="37" fill="#170f26"/>
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#1e3a2e" stroke-width="7" stroke-linecap="round"
+              stroke-dasharray="188.5 251.3" transform="rotate(135 50 50)"/>
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#c084fc" stroke-width="7" stroke-linecap="round"
+              stroke-dasharray="177.2 251.3" transform="rotate(135 50 50)"/>
+            <polygon points="26.67,73.33 43.64,53.54 54.95,45.05 46.46,56.36" fill="#c084fc" transform="rotate(253.8 50 50)"/>
+            <circle cx="50" cy="50" r="4.2" fill="#334155" stroke="#0f172a" stroke-width="1"/>
+          </svg>
+          <div class="val" style="color:#d8b4fe">0.94 PF</div>
+          <div class="lbl">Power Factor</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hero-bottom">
+      <div class="hero-foot-row">
+        <span class="hero-status"><span class="dot"></span>SYSTEM ONLINE</span>
+        <span class="hero-foot-note">Secure local connection</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right login form -->
+  <div class="form-panel">
+    <div class="login-card">
+      <div class="mobile-brand">
+        <div class="lg" id="mobLogo">⚡</div>
+        <div class="nm" id="mobBrandName">Hub Energy</div>
+      </div>
+      <div class="login-card-head">
+        <div class="accent-bar"></div>
+        <h1>Sign in</h1>
+        <p id="brandSub">Enter your credentials to access the dashboard</p>
+      </div>
+
+      <form id="loginForm">
+        <div class="login-field">
+          <label>Username</label>
+          <div class="field-wrap">
+            <span class="field-ico">◇</span>
+            <input name="username" autocomplete="username" placeholder="Enter your username" required>
+          </div>
+        </div>
+        <div class="login-field">
+          <label>Password</label>
+          <div class="field-wrap">
+            <span class="field-ico">◆</span>
+            <input name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+          </div>
+        </div>
+        <button class="login-btn" type="submit">Sign In →</button>
+        <p id="err" style="color:#be123c;font-size:.85rem;margin-top:14px;text-align:center;display:none"></p>
+      </form>
+
+      <div class="login-card-foot">Hub Energy SCADA &middot; Authorized personnel only</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// Live clock in the hero panel — manually formatted (not toLocaleTimeString)
+// so it's guaranteed consistent regardless of the browser/OS locale, exactly
+// what a control-room display should be.
+function _pad(n){ return n<10 ? '0'+n : ''+n; }
+function _tick(){
+  const now=new Date();
+  const t=document.getElementById('heroTime');
+  const d=document.getElementById('heroDate');
+  if(t) t.textContent = `${_pad(now.getHours())}:${_pad(now.getMinutes())}:${_pad(now.getSeconds())}`;
+  if(d){
+    const days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    d.textContent = `${days[now.getDay()]}, ${_pad(now.getDate())} ${months[now.getMonth()]} ${now.getFullYear()}`;
+  }
+}
+_tick(); setInterval(_tick, 1000);
+
+// Load company branding (name / subtitle / logo)
+(async()=>{
+  try{
+    const b=await fetch('/api/branding').then(r=>r.json());
+    if(b.name){
+      document.getElementById('heroBrandName').textContent=b.name;
+      document.getElementById('mobBrandName').textContent=b.name;
+      document.title='Sign in · '+b.name;
+    }
+    if(b.logo){
+      document.getElementById('heroLogo').innerHTML='<img src="'+b.logo+'" alt="logo">';
+      document.getElementById('mobLogo').innerHTML='<img src="'+b.logo+'" alt="logo">';
+    }
+  }catch(e){}
+})();
+
+document.getElementById('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = document.getElementById('err');
+  err.style.display = 'none';
+  const body = Object.fromEntries(new FormData(e.target).entries());
+  const r = await fetch('/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await r.json();
+  if (data.ok) {
+    // Portrait phones land on the same page as everyone else — the dashboard
+    // renders in portrait now, so no orientation-based override is needed.
+    window.location = data.redirect;
+  }
+  else { err.textContent = data.error || 'Login failed'; err.style.display = 'block'; }
+});
+</script>
+</body>
+</html>

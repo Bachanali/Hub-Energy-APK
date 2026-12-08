@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Orientation Test</title>
+<style>
+body{font-family:monospace;background:#0f1729;color:#e2e8f0;padding:16px;
+  display:flex;flex-direction:column;gap:10px}
+.big{font-size:3rem;font-weight:900;text-align:center;padding:20px;border-radius:14px}
+.green{background:#047857;color:#fff}
+.red{background:#be123c;color:#fff}
+.row{display:flex;justify-content:space-between;gap:10px;padding:8px 12px;
+  background:#1e293b;border-radius:8px;font-size:.8rem}
+.val{color:#fbbf24;font-weight:700}
+button{padding:14px;font-size:1rem;border-radius:10px;border:none;
+  background:#f59e0b;font-weight:800;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="result" class="big green">TESTING…</div>
+<button onclick="window.location.href='/plants'">GO TO PLANTS →</button>
+<div id="rows"></div>
+<script>
+function update(){
+  const o = typeof window.orientation === 'number' ? window.orientation : 'N/A';
+  const st = (screen.orientation && screen.orientation.type) || 'N/A';
+  const sa = (screen.orientation && screen.orientation.angle) || 'N/A';
+  const mq = matchMedia('(orientation: portrait)').matches ? 'portrait' : 'landscape';
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+  const ua = navigator.userAgent.slice(0, 60);
+  const portrait = (o === 0 || o === 180) || st.indexOf('portrait') === 0 ||
+    mq === 'portrait' || vh > vw;
+  document.getElementById('result').textContent =
+    portrait ? '📱 PORTRAIT' : '🖥 LANDSCAPE';
+  document.getElementById('result').className =
+    'big ' + (portrait ? 'red' : 'green');
+  const rows = [
+    ['window.orientation', o],
+    ['screen.orientation.type', st],
+    ['screen.orientation.angle', sa],
+    ['matchMedia orientation', mq],
+    ['innerWidth × innerHeight', vw + ' × ' + vh],
+    ['taller than wide', vh > vw ? 'YES' : 'NO'],
+    ['touch device', touch ? 'YES' : 'NO'],
+    ['screen.width × height', (screen.width||0) + ' × ' + (screen.height||0)],
+    ['User-Agent (first 60)', ua],
+  ];
+  document.getElementById('rows').innerHTML = rows.map(function(r){
+    return '<div class="row"><span>' + r[0] + '</span><span class="val">' +
+           r[1] + '</span></div>';
+  }).join('');
+}
+update();
+window.addEventListener('orientationchange', function(){ setTimeout(update, 300); update(); });
+window.addEventListener('resize', update);
+setInterval(update, 1000);
+</script>
+</body>
+</html>

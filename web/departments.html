@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Operator terminals: suppress the browser's right-click menu so the app
+       feels like a fixed HMI panel rather than a web page (no "view source",
+       "reload", "save image as" for people using the plant screens). -->
+  <script>document.addEventListener('contextmenu', e => e.preventDefault());</script>
+  <!--
+    LOGOUT RULES: closing a single tab must NOT sign you out; closing the whole
+    browser, or clicking "Sign out", must. While this page is open it must never
+    sign anyone out either — only a fresh page load may decide that.
+
+    A web page cannot hear the browser quit: "no tab of this site is open" looks
+    identical whether the user closed one of three tabs or shut Chrome down. So
+    the app keeps its own list of open tabs in localStorage (shared by every tab
+    of this site) and stamps a "closed" marker to tell the two cases apart:
+
+      • every authed page registers itself under a per-tab id (kept in
+        sessionStorage) and refreshes that entry every BEAT_MS; an entry that
+        stops beating is dropped after LIVE_MS, which also covers a tab Chrome
+        discarded to save memory;
+      • on pagehide/beforeunload the tab removes itself, and if that emptied the
+        list it stamps K_CLOSED with its own tab id. pagehide also fires on an
+        ordinary same-tab navigation, where the NEXT load carries the SAME
+        sessionStorage id and proves the tab never closed — so the next load
+        makes the call, never this event;
+      • a load whose tab id DIFFERS from the stamped one may only sign out after
+        clearing THREE proof-of-life guards (below), then waiting GRACE_MS for a
+        sibling tab to show up. Sibling appears → drop the stamp, stay in.
+        Nothing appears → /logout (which also clears the Flask session).
+
+    THE THREE GUARDS — each one is a case where the browser is provably still
+    running, so the stamp must be dropped instead of logging anyone out:
+      1. stamp.id === me  → same-tab navigation (F5, link click, redirect).
+      2. document.wasDiscarded === true → Chrome Memory Saver had unloaded this
+         tab to free RAM and just restored it; the browser never quit, only
+         sessionStorage did, which is exactly why the ids differ.
+      3. age < STAMP_MIN_AGE → the stamp was written moments ago, so this is the
+         same still-running browser (tab closed then reopened, or a session
+         restore that loaded right away). Without this guard the old code
+         logged people out ~30s after they merely closed and reopened a tab.
+
+    GRACE_MS is the one dial worth knowing: how long a restored browser gets to
+    prove it is alive before the first load signs out. Raising it keeps you
+    signed in when you come back quickly after closing everything; lowering it
+    signs out at the first sign of life.
+
+    Independently of this, the Flask session cookie is a browser-session cookie
+    (app.py: SESSION_COOKIE_EXPIRES = None, no Expires/Max-Age), so a normal
+    Chrome quit drops it server-side too. Both paths end in the same place, and
+    neither can fire while another tab of this site is still open.
+  -->
+  <script>
+  (function(){
+    var K_TABS='hub_tabs', K_CLOSED='hub_closed', K_ID='hub_tab_id';
+    var BEAT_MS=5000;      // how often a live tab refreshes its entry
+    var LIVE_MS=120000;    // entry older than this = that tab is gone
+    var STAMP_MIN_AGE=300000; // a stamp younger than this is never "browser closed"
+    var GRACE_MS=10000;    // how long other tabs get to prove the browser lives
+    var get=function(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } };
+    var put=function(k,v){ try{ localStorage.setItem(k,v); }catch(e){} };
+    var del=function(k){ try{ localStorage.removeItem(k); }catch(e){} };
+
+    var me;
+    try{ me = sessionStorage.getItem(K_ID);
+         if(!me){ me = Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+                  sessionStorage.setItem(K_ID, me); } }
+    catch(e){ me = 'shared'; }   // no sessionStorage → one shared entry, still correct
+
+    // Read the open-tab list, drop entries whose tab stopped beating, then
+    // re-register this tab. Returns the live list including us.
+    function tabs(){
+      var m={}, now=Date.now(), raw=get(K_TABS);
+      if(raw){ try{ m = JSON.parse(raw) || {}; }catch(e){ m={}; } }
+      for(var id in m){ if(!Object.prototype.hasOwnProperty.call(m,id) || now-m[id] > LIVE_MS) delete m[id]; }
+      m[me] = now;
+      put(K_TABS, JSON.stringify(m));
+      return m;
+    }
+    function anotherTabOpen(m){
+      var now=Date.now();
+      for(var id in m){
+        if(id!==me && Object.prototype.hasOwnProperty.call(m,id) && now-m[id] <= LIVE_MS) return true;
+      }
+      return false;
+    }
+
+    tabs();   // register on every load, including bfcache restores
+
+    // Refreshes the registry on a schedule (or on wake). A beating tab is also
+    // proof the browser never actually quit, so it drops a leftover "closed"
+    // stamp — otherwise a stale stamp could log someone out minutes later on
+    // their next navigation, even though their tab is, and was, open.
+    var beat = function(){ tabs(); if(get(K_CLOSED)) del(K_CLOSED); };
+
+    var stamp = null;
+    var raw = get(K_CLOSED);
+    if(raw){ try{ stamp = JSON.parse(raw); }catch(e){ stamp = null; } }
+
+    // PROOF-OF-LIFE GUARDS. Each one proves the browser is still running, so a
+    // leftover stamp must be dropped rather than used to sign anyone out:
+    //   1. stamp.id === me → same-tab navigation (F5, link click, redirect):
+    //      the tab kept its sessionStorage id, so neither tab nor browser closed;
+    //   2. document.wasDiscarded → Chrome Memory Saver had unloaded this tab to
+    //      free RAM and just restored it: the browser never quit, only
+    //      sessionStorage did — which is exactly why the ids differ;
+    //   3. age < STAMP_MIN_AGE → the stamp was written moments ago, so this is
+    //      the same still-running browser (tab closed then reopened, or a
+    //      restore that loaded straight away). Without this guard the old code
+    //      signed people out ~30s after they merely closed and reopened a tab.
+    var aliveProof = false;
+    if(stamp){
+      if(stamp.id === me) aliveProof = true;
+      else if(document.wasDiscarded) aliveProof = true;
+      else if(Date.now() - (stamp.t||0) < STAMP_MIN_AGE) aliveProof = true;
+    }
+
+    if(stamp && !aliveProof){
+      // This load is a different tab, the stamp is old and the tab was not
+      // discarded — it may be a browser that was closed and is now restoring a
+      // dead session. Give any surviving sibling a moment to register itself
+      // before treating it as "browser was closed".
+      var waited=0;
+      var poll=setInterval(function(){
+        waited += 250;
+        var m=tabs();   // also re-registers us and prunes dead entries
+        var alive=anotherTabOpen(m);
+        if(alive || waited>=GRACE_MS){
+          clearInterval(poll);
+          if(alive){ del(K_CLOSED); return; }        // user only closed a tab
+          del(K_TABS);
+          window.location.replace('/logout');         // browser was closed
+        }
+      },250);
+    } else {
+      // Normal case, or one of the three guards above cleared the stamp:
+      // navigation / discarded-tab restore / just-closed-then-reopened.
+      if(stamp) del(K_CLOSED);
+      setInterval(beat, BEAT_MS);
+    }
+
+    // A tab that comes back to life (bfcache restore, or a tab Chrome had
+    // discarded/frozen and the operator switches back to) re-registers at once
+    // instead of waiting for its next scheduled beat.
+    window.addEventListener('pageshow', beat);
+    document.addEventListener('visibilitychange', function(){ if(!document.hidden) beat(); });
+
+    // Closing this tab: drop out of the list, and if that emptied it, stamp
+    // K_CLOSED with our own tab id. We must NOT decide anything here: this
+    // event also fires on ordinary same-tab navigation, where the NEXT page
+    // load carries the same sessionStorage id and proves the tab (and browser)
+    // never closed. The next page load makes that call — id matches = navigation;
+    // id differs = a new tab/browser start, the stamp was a real close.
+    var leave=function(){
+      var m=tabs(); delete m[me];
+      var left=false;
+      for(var id in m){ if(Object.prototype.hasOwnProperty.call(m,id)){ left=true; break; } }
+      put(K_TABS, JSON.stringify(m));
+      if(!left) put(K_CLOSED, JSON.stringify({ t: Date.now(), id: me }));
+    };
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('beforeunload', leave);
+  })();
+  </script>
+  <title>Departments — Hub Energy</title>
+  <link rel="icon" id="favicon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%23f59e0b'/%3E%3Cpath%20d='M17.5%204%208%2018h6l-1.5%2010L24%2013h-6z'%20fill='%231a1206'/%3E%3C/svg%3E">
+  <!-- Self-hosted: this app runs on plant networks with no internet access.
+       CDN scripts/fonts (Tailwind Play CDN, Google Fonts, Chart.js) would
+       fail silently there — Tailwind failing to load means every utility
+       class (grid, flex, spacing...) does nothing, which is exactly what
+       broke the card layout. Everything below is served from this app. -->
+  
+  <link rel="preload" href="/static/vendor/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/vendor/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/vendor/tailwind.min.css">
+  <link rel="stylesheet" href="/static/vendor/fonts.css">
+  <link rel="stylesheet" href="/static/css/style.css?v=1796725812">
+  
+  
+  
+</head>
+<body data-page="departments">
+<!-- (The old "portrait redirect" — which kicked a phone off the dashboard to
+     /plants — used to live here. Portrait phones now VIEW the dashboard; the
+     compact phone-portrait styles make it usable, so the redirect is gone.) -->
+<script>
+/* ╀─ PHONE-PORTRAIT MODE ────────────────────────────────────────────
+   Some phone WebViews and "desktop site" mode lie to CSS media queries
+   (viewport ~980px, pointer reported as fine). A pure @media rule then
+   never fires, chart buttons shrink to icon size while their text labels
+   stay visible → icons and text overlap. So the compact phone styles key
+   off this class instead, set from every orientation signal we have (same
+   detection the dashboard redirect uses), refreshed on rotate/resize and
+   by a cheap watchdog.
+
+   In portrait it also swaps every chart datetime-local picker to a plain
+   DATE picker — the time part is what makes it too wide for one row —
+   and restores it (with T00:00) when back in landscape. window.setDTValue
+   lets page scripts write these inputs without caring which type is
+   active (a datetime value written into a date input would clear it). */
+(function(){
+  function touch(){
+    try{ if(matchMedia('(pointer:coarse)').matches) return true; }catch(e){}
+    return 'ontouchstart' in window || navigator.maxTouchPoints>0;
+  }
+  function portrait(){
+    if(typeof window.orientation==='number' && !isNaN(window.orientation))
+      return window.orientation===0 || window.orientation===180;
+    try{ var t=(window.screen&&window.screen.orientation&&window.screen.orientation.type)||'';
+         if(t.indexOf('portrait')===0) return true;
+         if(t.indexOf('landscape')===0) return false; }catch(e){}
+    try{ if(matchMedia('(orientation:portrait)').matches) return true;
+         if(matchMedia('(orientation:landscape)').matches) return false; }catch(e){}
+    return window.innerHeight > window.innerWidth;
+  }
+  window.setDTValue = function(el, v){
+    if(!el) return;
+    try{ if(el.type==='date') v = String(v).slice(0,10); }catch(e){}
+    el.value = v;
+  };
+  function apply(){
+    var on = touch() && portrait();
+    document.documentElement.classList.toggle('phone-portrait', on);
+    var els = document.querySelectorAll(
+      '.chart-tools input[type="datetime-local"], .chart-tools input[type="date"]');
+    els.forEach(function(i){
+      if(on && i.type==='datetime-local'){
+        var v = i.value;
+        i.type = 'date';                       // browser keeps the date part
+        if(!i.value && v) i.value = String(v).slice(0,10);
+      } else if(!on && i.type==='date'){
+        var d = i.value;
+        i.type = 'datetime-local';
+        i.value = (d && d.length===10) ? d+'T00:00' : d;
+      }
+    });
+    if(window.__ppChartSync) window.__ppChartSync();   // legend button/height mode
+    if(window.sldRefit) window.sldRefit();             // keep SLD centred in portrait
+  }
+  apply();
+  setInterval(apply, 1000);
+  window.addEventListener('orientationchange', function(){
+    [100,400,1000].forEach(function(ms){ setTimeout(apply, ms); });
+  });
+  window.addEventListener('resize', function(){ setTimeout(apply, 150); });
+  try{
+    var so = window.screen && window.screen.orientation;
+    if(so && so.addEventListener)
+      so.addEventListener('change', function(){ setTimeout(apply, 100); });
+  }catch(e){}
+})();
+</script>
+<script>
+/* ╀─ CHART LEGEND DROPDOWN (phone portrait) ────────────────────────
+   Chart.js draws its legend INSIDE the canvas, so on a phone it eats
+   a big strip of the plot area. In portrait the built-in legend is
+   turned off, a small layers button appears on each chart, and the
+   legend becomes a tappable drop-down sheet (tap a series to show /
+   hide it — exactly what the old in-canvas legend did). Landscape and
+   desktop keep the normal in-canvas legend. */
+(function(){
+  if(!window.Chart) return;
+  var sheet = null, activeChart = null;
+
+  function ensureSheet(){
+    if(sheet) return sheet;
+    sheet = document.createElement('div');
+    sheet.id = 'ppLegendSheet';
+    sheet.innerHTML =
+      '<div class="pp-leg-back" data-close="1"></div>' +
+      '<div class="pp-leg-card" role="dialog" aria-label="Chart legend">' +
+        '<div class="pp-leg-head"><span>Chart Legend</span>' +
+          '<button type="button" class="pp-leg-x" data-close="1" aria-label="Close">✕</button></div>' +
+        '<div class="pp-leg-list"></div>' +
+        '<div class="pp-leg-foot"><button type="button" class="pp-leg-all">Show all</button></div>' +
+      '</div>';
+    sheet.addEventListener('click', function(ev){
+      if(ev.target.closest('[data-close]')) sheet.classList.remove('open');
+    });
+    document.body.appendChild(sheet);
+    return sheet;
+  }
+
+  function renderSheet(ch){
+    var list = sheet.querySelector('.pp-leg-list');
+    var ds = ch.data.datasets || [];
+    list.innerHTML = ds.length ? ds.map(function(d,i){
+      var on = ch.isDatasetVisible(i);
+      var col = d.borderColor || d.backgroundColor || '#94a3b8';
+      return '<button type="button" class="pp-leg-item' + (on?'':' off') + '" data-i="' + i + '">' +
+        '<span class="pp-sw" style="background:' + col + '"></span>' +
+        '<span class="pp-lb">' + (d.label || ('Series ' + (i+1))) + '</span>' +
+        '<span class="pp-tick">' + (on ? '✓' : '') + '</span></button>';
+    }).join('') : '<div class="pp-leg-empty">No series in this period</div>';
+    list.querySelectorAll('.pp-leg-item').forEach(function(b){
+      b.addEventListener('click', function(){
+        var i = +b.getAttribute('data-i');
+        ch.setDatasetVisibility(i, !ch.isDatasetVisible(i));
+        ch.update();
+        renderSheet(ch);
+      });
+    });
+    sheet.querySelector('.pp-leg-all').onclick = function(){
+      ds.forEach(function(_, i){ ch.setDatasetVisibility(i, true); });
+      ch.update();
+      renderSheet(ch);
+    };
+  }
+
+  function openSheet(ch){
+    ensureSheet();
+    activeChart = ch;
+    renderSheet(ch);
+    sheet.classList.add('open');
+  }
+
+  function charts(){
+    var out = [];
+    document.querySelectorAll('canvas').forEach(function(c){
+      var ch = Chart.getChart(c);
+      if(ch) out.push({ch: ch, c: c});
+    });
+    return out;
+  }
+
+  function sync(){
+    var pp = document.documentElement.classList.contains('phone-portrait');
+    charts().forEach(function(o){
+      var ch = o.ch, wrap = o.c.parentElement;
+      /* In-canvas legend: on for desktop/landscape, off for portrait.
+         IMPORTANT: only ever assign the LEAF (`display`). Re-assigning a
+         container (`ch.options.plugins = ch.options.plugins`) hands the
+         option-resolver proxy back to itself → RangeError recursion and a
+         broken chart on the next update. */
+      var pl = ch.options.plugins;
+      var want = !pp;
+      if(pl && pl.legend){
+        if(pl.legend.display !== want){ pl.legend.display = want; ch.update('none'); }
+      } else if(pl){
+        ch.options.plugins.legend = {display: want};   // fresh plain object
+        ch.update('none');
+      } else {
+        ch.options.plugins = {legend: {display: want}};
+        ch.update('none');
+      }
+      if(!wrap) return;
+      var btn = wrap.querySelector('.pp-legend-btn');
+      if(pp && !btn){
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pp-legend-btn';
+        btn.title = 'Chart legend';
+        btn.setAttribute('aria-label', 'Chart legend');
+        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+          'stroke-width="2.2" stroke-linecap="round"><path d="M4 5h16M4 12h10M4 19h7"/></svg>';
+        btn.addEventListener('click', function(ev){
+          ev.stopPropagation();
+          var ch2 = Chart.getChart(o.c);
+          if(ch2) openSheet(ch2);
+        });
+        wrap.appendChild(btn);
+      } else if(!pp && btn){
+        btn.remove();
+        if(sheet && sheet.classList.contains('open')) sheet.classList.remove('open');
+      }
+    });
+  }
+
+  window.__ppChartSync = function(){ try{ sync(); }catch(e){} };
+  window.__ppChartSync();
+  setInterval(window.__ppChartSync, 1200);   // charts are built after page load
+})();
+</script>
+<div class="shell">
+
+  <!-- Arrow shown when the sidebar is hidden; click to slide it open -->
+  <button class="side-arrow" id="sidebarArrow" title="Show menu" aria-label="Show menu">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+  </button>
+
+  <!-- ===================== SIDEBAR ===================== -->
+  <aside class="sidebar hidden" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark" id="sbLogo">⚡</div>
+      <div class="brand-name label-text"><span id="sbName">Hub Energy</span><small id="sbSub">Online Monitoring</small></div>
+    </div>
+
+    <div class="side-page label-text">
+      <div class="crumb">Departments</div>
+      <h1>Departments</h1>
+    </div>
+
+    <div class="side-status">
+      <span class="pill"><span class="dot live"></span> <span class="label-text">Live</span></span>
+      <span class="pill mono clock label-text" id="clock">--:--:--</span>
+    </div>
+
+    <nav class="nav">
+      
+      
+      
+      <a href="/"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M3 13h8V3H3v10Zm0 8h8v-6H3v6Zm10 0h8V11h-8v10Zm0-18v6h8V3h-8Z"/>
+        </svg>
+        <span class="label-text">Dashboard</span>
+        
+      </a>
+      
+      
+      
+      <a href="/plants"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M2 20h20"/><path d="M4 20V10l6 4V10l6 4V6h4v14"/><path d="M8 6h0"/>
+        </svg>
+        <span class="label-text">Plant</span>
+        
+      </a>
+      
+      
+      
+      <a href="/departments"
+         class="active" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4M9 9h0M9 12h0M9 15h0"/>
+        </svg>
+        <span class="label-text">Departments</span>
+        
+      </a>
+      
+      
+      
+      <a href="/devices"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M4 4h16v12H4z"/><path d="M2 20h20"/><path d="M9 16v4"/><path d="M15 16v4"/><path d="M8 8h8"/><path d="M8 11h5"/>
+        </svg>
+        <span class="label-text">Devices</span>
+        
+      </a>
+      
+      
+      
+      <a href="/tag_mapping"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M20.6 13.4 13 21a2 2 0 0 1-2.8 0L3 13.8V4h9.8l7.8 7.6a2 2 0 0 1 0 1.8Z"/><path d="M7.5 7.5h0"/>
+        </svg>
+        <span class="label-text">Tag Mapping</span>
+        
+      </a>
+      
+      
+      
+      <a href="/datalogging"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M3 3v18h18"/><path d="M7 14l3-3 3 3 4-5"/><path d="M7 9h0"/>
+        </svg>
+        <span class="label-text">Data Logging</span>
+        
+      </a>
+      
+      
+      
+      <a href="/reports"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h8"/>
+        </svg>
+        <span class="label-text">Reports</span>
+        
+      </a>
+      
+      
+      
+      <a href="/alarms"
+         class="" id="alarmNavLink">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>
+        </svg>
+        <span class="label-text">Alarms</span>
+        <span id="alarmBadge" class="alarm-badge" style="display:none">0</span>
+      </a>
+      
+      
+      
+      <a href="/connectivity"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M22 7l-10 6L2 7"/>
+        </svg>
+        <span class="label-text">Connectivity</span>
+        
+      </a>
+      
+      
+      
+      <a href="/data_editor"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z"/>
+        </svg>
+        <span class="label-text">Data Editor</span>
+        
+      </a>
+      
+      
+      
+      <a href="/usermanagement"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/>
+        </svg>
+        <span class="label-text">User Management</span>
+        
+      </a>
+      
+      
+    </nav>
+
+    <div class="side-foot">
+      <div class="side-user">
+        <span class="pill badge-role">Admin</span>
+        <span class="muted text-sm label-text side-user-name">admin</span>
+        <a href="/logout" class="btn btn-sm btn-ghost" title="Sign out">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+        </a>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ===================== MAIN ===================== -->
+  <div class="main">
+    <main class="content">
+      <!-- Company / project banner + alarm button — on EVERY page (except
+           the login page, because login.html does not extend base). -->
+      
+
+<header class="page-banner">
+  
+  <div class="pb-mark">
+    ⚡
+  </div>
+  <div class="pb-text">
+    <div class="pb-company">Hub Energy</div>
+    <div class="pb-project">Energy Monitoring</div>
+  </div>
+  
+  <div style="margin-left:auto;position:relative;z-index:2;flex:none">
+    
+<!-- Shared alarm indicator for Dashboard / Plants / Departments / Devices.
+     GREEN when there is no active fault, RED + count when there is — clicking
+     it opens the Alarm Center. The live count is pushed by the badge poller in
+     base.html (one /api/alarms/events?since_id=-1 call per page). -->
+<style>
+.alarm-live-btn{display:inline-flex;align-items:center;gap:.5rem;
+  padding:.42rem .95rem;border-radius:999px;font-size:.8rem;font-weight:800;
+  text-decoration:none;white-space:nowrap;transition:background .2s,box-shadow .2s;
+  border:1px solid transparent;line-height:1.2}
+.alarm-live-btn.alarms-off{background:#047857;color:#ffffff;border-color:#047857}
+.alarm-live-btn.alarms-on{background:#dc2626;color:#ffffff;border-color:#dc2626;
+  animation:albPop 1.5s ease-in-out infinite}
+.alarm-live-btn .alb-icon{font-size:.9rem;line-height:1}
+.alarm-live-btn .alb-count{background:#ffffff;color:#dc2626;border-radius:999px;
+  padding:1px 7px;font-size:.72rem;font-weight:900;min-width:20px;text-align:center;
+  box-shadow:0 1px 3px rgba(0,0,0,.18)}
+@keyframes albPop{0%,100%{box-shadow:0 2px 8px rgba(220,38,38,.45);transform:none}
+  50%{box-shadow:0 3px 16px rgba(220,38,38,.85);transform:translateY(-1px)}}
+@media (prefers-reduced-motion:reduce){
+  .alarm-live-btn.alarms-on{animation:none;box-shadow:0 2px 8px rgba(220,38,38,.5)}
+}
+</style>
+<a id="alarmLiveBtn" href="/alarms" class="alarm-live-btn alarms-off"
+   title="Active alarm dekhein — Alarm Center kholein">
+  <span class="alb-icon">🔔</span>
+  <span class="alb-label">Alarms</span>
+  <span id="alarmLiveCount" class="alb-count" style="display:none">0</span>
+</a>
+
+  </div>
+</header>
+
+      
+<div class="space-y-6">
+  
+
+<style>
+  /* ---- SINGLE live-fault bar — compact, faults slide ---- */
+  .fault-bar{display:flex;align-items:center;gap:12px;padding:9px 14px;
+    background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--red);
+    border-radius:12px;box-shadow:0 1px 3px rgba(15,23,41,.06);overflow:hidden}
+  .fault-bar.clear{border-left-color:var(--emerald)}
+  .fb-icon{width:34px;height:34px;border-radius:9px;flex:none;display:grid;place-items:center;
+    font-size:16px;background:rgba(190,18,60,.12);color:var(--red)}
+  .fault-bar.clear .fb-icon{background:rgba(4,120,87,.12);color:var(--emerald)}
+  .fb-head{display:flex;align-items:center;gap:8px;flex:none}
+  .fb-title{font-size:.7rem;font-weight:800;letter-spacing:.12em;color:var(--txt-muted);
+    text-transform:uppercase;white-space:nowrap}
+  .fb-count{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 7px;
+    border-radius:999px;background:var(--red);color:#fff;font-size:.8rem;font-weight:800}
+  .fault-bar.clear .fb-count{background:var(--emerald)}
+  .fb-filters{display:flex;gap:5px;flex:none}
+  .fb-filter{display:inline-flex;align-items:center;gap:4px;padding:.24rem .6rem;border-radius:999px;
+    font-size:.66rem;font-weight:700;letter-spacing:.02em;cursor:pointer;transition:.15s;
+    background:var(--panel-2);border:1px solid var(--line);color:var(--txt-muted);
+    font-family:inherit;white-space:nowrap}
+  .fb-filter b{font-size:.68rem;font-weight:800}
+  .fb-filter:hover{border-color:var(--txt-muted);color:var(--txt)}
+  .fb-filter.active{background:#1f2937;color:#fff;border-color:#1f2937}
+  .fb-filter.crit.active{background:var(--red);border-color:var(--red);color:#fff}
+  .fb-filter.warn.active{background:var(--amber);border-color:var(--amber);color:#1f2937}
+  .fb-marquee{flex:1;min-width:0;overflow:hidden;position:relative;
+    -webkit-mask-image:linear-gradient(90deg,transparent,#000 3%,#000 97%,transparent);
+    mask-image:linear-gradient(90deg,transparent,#000 3%,#000 97%,transparent)}
+  .fb-track{display:flex;gap:8px;white-space:nowrap;width:max-content;will-change:transform}
+  .fb-track.scrolling{animation:fbScroll var(--fb-dur,18s) linear infinite}
+  .fb-marquee:hover .fb-track.scrolling{animation-play-state:paused}
+  @keyframes fbScroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+  .fb-pill{display:inline-flex;align-items:center;gap:6px;padding:.3rem .7rem;border-radius:999px;
+    font-size:.74rem;font-weight:600;background:var(--panel-2);border:1px solid var(--line);
+    color:var(--txt-dim);flex:none}
+  .fb-pill b{color:var(--txt)}
+  .fb-open{flex:none;text-decoration:none;white-space:nowrap}
+  /* Inline SVG icon buttons: hidden on desktop, shown in phone portrait. */
+  .fb-ico{display:none;width:16px;height:16px;flex:none}
+  .fb-ico svg{width:100%;height:100%;display:block}
+  /* The live-fault slide carries live information the operator asked for —
+     keep it moving even when the OS "reduce motion" setting is on. */
+  @media (prefers-reduced-motion: reduce){
+    .fb-track.scrolling{animation-duration:var(--fb-dur,18s) !important;
+      animation-iteration-count:infinite !important}
+  }
+  /* ── Phone portrait: a compact "fault console". One tidy control row
+     (status + three icon filters + alarm shortcut) and a full-width
+     fault slide underneath. Text labels become tooltips; the icons and
+     count badges do the talking. ── */
+  @media (max-width:640px),
+         (max-width:1100px) and (orientation:portrait) and (pointer:coarse){
+    .fault-bar{flex-wrap:wrap;gap:8px;padding:10px 11px;border-radius:14px;
+      border-left-width:4px;background:linear-gradient(180deg,#ffffff,#f9fbfd);
+      box-shadow:0 4px 14px -10px rgba(15,23,41,.45)}
+    .fb-icon{width:32px;height:32px;flex-basis:32px;font-size:15px;border-radius:10px}
+    .fb-head{flex:1 1 auto;min-width:0;flex-wrap:nowrap;gap:7px}
+    .fb-title{font-size:.61rem;letter-spacing:.09em}
+    .fb-count{min-width:19px;height:19px;padding:0 5px;font-size:.7rem}
+    .fb-filters{flex:none;min-width:0;gap:6px;overflow:visible;margin-left:auto}
+
+    /* Text buttons → square icon buttons with a tiny count badge. */
+    .fb-ico{display:inline-flex}
+    .fb-label{display:none}
+    .fb-filter{position:relative;width:34px;height:34px;padding:0;flex:none;
+      justify-content:center;border-radius:10px;background:#f4f6fa;
+      border-color:#e2e8f0;color:#64748b}
+    .fb-filter b{position:absolute;top:-5px;right:-5px;min-width:15px;
+      height:15px;padding:0 3px;border-radius:999px;background:#475569;
+      color:#fff;font-size:.58rem;line-height:15px;text-align:center;
+      box-shadow:0 1px 3px rgba(15,23,41,.25)}
+    .fb-filter.crit.active b{background:var(--red)}
+    .fb-filter.warn.active b{background:var(--amber);color:#1f2937}
+    .fb-filter:focus-visible,.fb-open:focus-visible{
+      outline:2px solid var(--amber);outline-offset:2px}
+
+    /* Alarm shortcut: same visual language, tucked at the end of the row. */
+    .fb-open{order:2;flex:0 0 34px;width:34px;height:34px;padding:0;
+      margin-left:0;border-radius:10px;display:grid;place-items:center;
+      box-shadow:0 4px 9px -5px rgba(180,83,9,.7)}
+
+    /* Fault slide on its own line, with soft fade at both ends. */
+    .fb-marquee{order:3;flex:1 1 100%;width:100%;min-height:28px;
+      -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);
+      mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+    .fb-pill{font-size:.68rem;padding:.28rem .6rem;border-radius:9px;background:#f8fafc}
+  }
+</style>
+<!-- ══════ LIVE-FAULT BAR (all current faults slide in here) ══════ -->
+<div class="fault-bar clear" id="faultBar">
+  <div class="fb-icon" id="fbIcon">✓</div>
+  <div class="fb-head">
+    <span class="fb-title">Live Faults</span>
+    <span class="fb-count" id="fbCount">0</span>
+    <span class="fb-filters">
+      <button type="button" class="fb-filter active" data-f="all"
+              title="All faults" aria-label="All faults" onclick="pfSetFilter('all')">
+        <span class="fb-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span>
+        <span class="fb-label">All Faults</span><b id="fbcAll">0</b>
+      </button>
+      <button type="button" class="fb-filter crit" data-f="critical"
+              title="Critical faults" aria-label="Critical faults" onclick="pfSetFilter('critical')">
+        <span class="fb-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17.5h0"/></svg></span>
+        <span class="fb-label">Critical Faults</span><b id="fbcCrit">0</b>
+      </button>
+      <button type="button" class="fb-filter warn" data-f="warning"
+              title="Warning faults" aria-label="Warning faults" onclick="pfSetFilter('warning')">
+        <span class="fb-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h0"/></svg></span>
+        <span class="fb-label">Warning Faults</span><b id="fbcWarn">0</b>
+      </button>
+    </span>
+  </div>
+  <div class="fb-marquee">
+    <div class="fb-track" id="fbTrack"><span class="muted text-sm">Loading…</span></div>
+  </div>
+  <a href="/alarms" class="btn btn-primary text-sm px-3 py-2 fb-open"
+     title="Open Alarm Center" aria-label="Open Alarm Center">
+    <span class="fb-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></span>
+    <span class="fb-label">Open Alarm Center →</span>
+  </a>
+</div>
+
+
+  <div class="flex items-center gap-3 flex-wrap" id="deptToolbarRow">
+    <!-- Plant drop-down filter (only for users who actually have plants) -->
+    <div class="flex items-center gap-2" id="deptPlantFilter" style="display:none">
+      <label class="text-xs text-slate-400">PLANT</label>
+      <select id="fPlant" class="inp text-sm" style="min-width:190px" onchange="onPlantFilterChange()">
+        <option value="">-- All plants --</option>
+      </select>
+      <span id="fPlantCount" class="text-xs text-slate-500"></span>
+    </div>
+    <div class="flex items-center gap-3 flex-wrap ml-auto" id="deptToolbar">
+    
+    <div class="flex items-center gap-1" title="Card width">
+      <span class="text-slate-400 text-xs">↔</span>
+      <input type="range" id="dcW" min="160" max="380" value="200" step="10"
+             oninput="setDeptCardSize()" class="accent-amber-500" style="width:80px">
+    </div>
+    <div class="flex items-center gap-1" title="Card height">
+      <span class="text-slate-400 text-xs">↕</span>
+      <input type="range" id="dcH" min="120" max="260" value="150" step="10"
+             oninput="setDeptCardSize()" class="accent-amber-500" style="width:80px">
+    </div>
+    <button onclick="toggleDeptArrange()" id="deptArrangeBtn" class="btn btn-arrange text-sm px-3 py-2">⇅ Arrange Cards</button>
+    <button onclick="openDeptTheme()" class="btn btn-theme text-sm px-3 py-2">🎨 Card Theme</button>
+    
+    
+    <button onclick="openAddDept()" class="btn-primary text-sm px-4 py-2">+ Add Department</button>
+    
+    </div>
+  </div>
+
+  <!-- Department cards -->
+  <div id="deptCards" class="grid gap-3" data-skeleton="card:8" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))"></div>
+</div>
+
+<script>
+function _applyDeptCardSize(w,h){
+  w=w||200; h=h||150;
+  const grid=document.getElementById('deptCards');
+  if(grid) grid.style.gridTemplateColumns=`repeat(auto-fill,minmax(${w}px,1fr))`;
+  document.documentElement.style.setProperty('--dept-card-minh', h+'px');
+}
+let _dcSaveTimer=null;
+function setDeptCardSize(){
+  const w=document.getElementById('dcW')?.value||200;
+  const h=document.getElementById('dcH')?.value||150;
+  _applyDeptCardSize(w,h);
+  clearTimeout(_dcSaveTimer);
+  _dcSaveTimer=setTimeout(()=>{
+    fetch('/api/dept_card_size',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({w,h})}).catch(()=>{});
+  },400);
+}
+(async function(){
+  try{
+    const r=await fetch('/api/dept_card_size').then(r=>r.json());
+    const w=r.w||200, h=r.h||150;
+    if(document.getElementById('dcW'))document.getElementById('dcW').value=w;
+    if(document.getElementById('dcH'))document.getElementById('dcH').value=h;
+    _applyDeptCardSize(w,h);
+  }catch(e){ _applyDeptCardSize(); }
+})();
+</script>
+
+
+<!-- Department Devices Modal -->
+<div id="deptDevModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+  <div class="panel rounded-xl w-full max-w-5xl mx-4 max-h-[85vh] flex flex-col">
+    <div class="panel-h flex items-center justify-between">
+      <div>
+        <h3 class="text-white font-bold text-lg" id="deptDevTitle">Department Devices</h3>
+        <div class="sub" id="deptDevSub">Devices linked to this department</div>
+      </div>
+      <button onclick="document.getElementById('deptDevModal').classList.add('hidden')"
+              class="btn btn-ghost btn-sm">✕ Close</button>
+    </div>
+    <div id="deptDevCards" class="flex-1 overflow-y-auto p-4 grid gap-3"
+         style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">
+    </div>
+  </div>
+</div>
+
+<!-- Data Link Modal (plant / department / search drop-downs narrow the list;
+     the server only ever hands this page the meters the user is assigned) -->
+<div id="linkModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+  <div class="panel rounded-xl p-6 w-full max-w-lg mx-4 max-h-[80vh] flex flex-col">
+    <h3 class="text-white font-bold text-lg mb-1">Data Link — <span id="linkDeptName"></span></h3>
+    <p class="text-slate-400 text-xs mb-3">Select which meters contribute to this department's kW total.</p>
+    <div class="flex gap-2 mb-3 flex-wrap">
+      <select id="linkPlantF" class="inp text-sm" style="flex:1;min-width:130px" onchange="onLinkPlantFilter()"></select>
+      <select id="linkDeptF" class="inp text-sm" style="flex:1;min-width:130px" onchange="_linkRenderList()"></select>
+      <input id="linkSearchF" class="inp text-sm" style="flex:1;min-width:130px" placeholder="Search meter…" oninput="_linkRenderList()">
+    </div>
+    <div id="linkDeviceList" class="flex-1 overflow-y-auto space-y-2 mb-4"></div>
+    <div class="flex justify-end gap-3">
+      <button onclick="closeLinkModal()" class="btn-secondary px-4 py-2 text-sm">Cancel</button>
+      <button onclick="saveLinkModal()" class="btn-primary px-4 py-2 text-sm">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Department Card Theme Modal (Admin) -->
+
+<div id="deptThemeModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+  <div class="panel rounded-xl p-5 w-full max-w-lg mx-4 max-h-[85vh] overflow-y-auto">
+    <h3 class="text-white font-bold text-lg mb-1">🎨 Department Card Theme</h3>
+    <p class="text-slate-400 text-xs mb-4">Colours and text sizes for the department tiles on this page. Saved for every user.</p>
+
+    <div class="text-xs text-slate-400 font-bold uppercase mb-2">Colors</div>
+    <div class="grid grid-cols-2 gap-3 mb-4">
+      <label class="flex items-center justify-between text-sm text-white">Background
+        <span class="flex items-center gap-2">
+          <span class="text-xs text-slate-400">auto<input type="checkbox" id="dth_bg_auto" class="ml-1 align-middle" onchange="document.getElementById('dth_bg').disabled=this.checked"></span>
+          <input type="color" id="dth_bg" class="h-8 w-14"></span></label>
+      <label class="flex items-center justify-between text-sm text-white">Department name
+        <input type="color" id="dth_title" class="ml-2 h-8 w-14"></label>
+      <label class="flex items-center justify-between text-sm text-white">Power value
+        <span class="flex items-center gap-2">
+          <span class="text-xs text-slate-400">auto<input type="checkbox" id="dth_power_auto" class="ml-1 align-middle" onchange="document.getElementById('dth_power').disabled=this.checked"></span>
+          <input type="color" id="dth_power" class="h-8 w-14"></span></label>
+      <label class="flex items-center justify-between text-sm text-white">Description
+        <input type="color" id="dth_desc" class="ml-2 h-8 w-14"></label>
+      <label class="flex items-center justify-between text-sm text-white">Label text
+        <input type="color" id="dth_label" class="ml-2 h-8 w-14"></label>
+      <label class="flex items-center justify-between text-sm text-white">Online text
+        <input type="color" id="dth_online" class="ml-2 h-8 w-14"></label>
+      <label class="flex items-center justify-between text-sm text-white">Button background
+        <input type="color" id="dth_btnBg" class="ml-2 h-8 w-14"></label>
+      <label class="flex items-center justify-between text-sm text-white">Button text
+        <input type="color" id="dth_btnText" class="ml-2 h-8 w-14"></label>
+    </div>
+
+    <div class="text-xs text-slate-400 font-bold uppercase mb-2">Text size (px)</div>
+    <div class="grid grid-cols-3 gap-3 mb-4">
+      <label class="text-sm text-white">Title
+        <input type="number" id="dth_titleSize" min="10" max="28" class="form-input w-full mt-1"></label>
+      <label class="text-sm text-white">Value
+        <input type="number" id="dth_valueSize" min="14" max="56" class="form-input w-full mt-1"></label>
+      <label class="text-sm text-white">Label
+        <input type="number" id="dth_labelSize" min="8" max="18" class="form-input w-full mt-1"></label>
+    </div>
+    <div class="mb-4">
+      <label class="text-sm text-white">Corner radius (px)
+        <input type="number" id="dth_radius" min="0" max="30" class="form-input w-full mt-1"></label>
+    </div>
+
+    <div class="flex justify-between gap-3">
+      <button onclick="resetDeptTheme()" class="btn btn-ghost px-4 py-2 text-sm" style="color:#f87171">Reset to default</button>
+      <div class="flex gap-2">
+        <button onclick="document.getElementById('deptThemeModal').classList.add('hidden')" class="btn btn-ghost px-4 py-2 text-sm">Cancel</button>
+        <button onclick="saveDeptTheme()" class="btn-primary px-4 py-2 text-sm">Apply &amp; Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<!-- Add/Edit Dept Modal -->
+<div id="deptModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+  <div class="panel rounded-xl p-6 w-full max-w-md mx-4">
+    <h3 class="text-white font-bold text-lg mb-4" id="deptModalTitle">Add Department</h3>
+    <div class="space-y-3">
+      <div><label class="text-sm text-white">Name</label>
+        <input id="deptName" class="form-input w-full mt-1"></div>
+      <div><label class="text-sm text-white">Description</label>
+        <input id="deptDesc" class="form-input w-full mt-1"></div>
+    </div>
+    <div class="flex justify-end gap-3 mt-5">
+      <button onclick="closeDeptModal()" class="btn-secondary px-4 py-2 text-sm">Cancel</button>
+      <button onclick="saveDept()" class="btn-primary px-4 py-2 text-sm">Save</button>
+    </div>
+  </div>
+</div>
+
+    </main>
+  </div>
+</div>
+
+<div id="toasts"></div>
+<script>window.CURRENT_ROLE = "Admin";</script>
+<script>
+// Dark mode only
+document.documentElement.setAttribute('data-theme', 'light');
+// Load company branding into the sidebar
+(async()=>{
+  try{
+    const b=await fetch('/api/branding').then(r=>r.json());
+    if(b.name){ const e=document.getElementById('sbName'); if(e) e.textContent=b.name; document.title=b.name; }
+    if(b.subtitle!==undefined){ const e=document.getElementById('sbSub'); if(e) e.textContent=b.subtitle; }
+    if(b.logo){ const e=document.getElementById('sbLogo'); if(e) e.innerHTML='<img src="'+b.logo+'" style="width:100%;height:100%;object-fit:cover;border-radius:inherit">';
+      const f=document.getElementById('favicon'); if(f) f.setAttribute('href', b.logo); }
+    if(b.sidebarBg){
+      const s=document.querySelector('.sidebar');
+      if(s){
+        s.style.background=b.sidebarBg;
+        // Auto text-contrast: relative luminance of the picked hex decides
+        // whether the sidebar needs light text (dark background) or the
+        // normal dark text (light background) — so any color an admin
+        // picks stays readable, they never have to think about contrast.
+        const m=/^#([0-9a-f]{6})$/i.exec(b.sidebarBg);
+        if(m){
+          const n=parseInt(m[1],16), r=(n>>16)&255, g=(n>>8)&255, bl=n&255;
+          const lum=(0.2126*r+0.7152*g+0.0722*bl)/255;
+          s.classList.toggle('on-dark', lum<0.5);
+        }
+      }
+    }
+  }catch(e){}
+})();
+</script>
+
+<!-- Sidebar alarm badge — keeps the live ACTIVE count. Popup fault cards were
+     REMOVED: every meter / department / plant card already shows its own 🔔
+     count, so a second notification is not needed. -->
+<style>
+.alarm-badge{margin-left:auto;background:#ef4444;color:#fff;border-radius:999px;
+  font-size:.62rem;font-weight:800;padding:1px 6px;min-width:18px;text-align:center}
+
+/* Card alarm badge — the small 🔔 pill on meter / department / plant cards.
+   Shows ONLY while that card has at least one ACTIVE alarm, with the count
+   next to the bell so the fault is visible at a glance. */
+.alm-badge{display:inline-flex;align-items:center;gap:3px;flex:none;
+  background:#ef4444;color:#fff;border-radius:999px;font-size:.64rem;
+  font-weight:800;padding:2px 7px;line-height:1.1;text-decoration:none;
+  box-shadow:0 2px 6px rgba(239,68,68,.45);
+  animation:almPulse 1.6s ease-in-out infinite}
+.alm-badge .b{font-size:.7rem;line-height:1}
+@keyframes almPulse{0%,100%{box-shadow:0 2px 6px rgba(239,68,68,.45)}
+  50%{box-shadow:0 2px 12px rgba(239,68,68,.85)}}
+@media (prefers-reduced-motion:reduce){.alm-badge{animation:none}}
+</style>
+<script>
+/* Alarm indicator client — nav badge + the shared page button. No popups.
+   Since the button exists on 4 pages, ONE poll keeps every indicator in sync. */
+(function(){
+  const badge = document.getElementById('alarmBadge');     // sidebar (Alarms page)
+  const btn   = document.getElementById('alarmLiveBtn');   // shared page button
+  if (!badge && !btn) return;
+  async function poll(){
+    try{
+      // since_id=-1 → the API returns only active_count; no events are replayed
+      const r = await fetch('/api/alarms/events?since_id=-1');
+      if (r.status === 403 || !r.ok) return;
+      const d = await r.json();
+      const n = d.active_count || 0;
+      const txt = n > 99 ? '99+' : String(n);
+      if (badge){
+        badge.style.display = n > 0 ? '' : 'none';
+        badge.textContent = txt;
+      }
+      if (btn){
+        // 0 faults → green; any fault → red (pulse) with the count pill
+        btn.classList.toggle('alarms-on',  n > 0);
+        btn.classList.toggle('alarms-off', n === 0);
+        const c = document.getElementById('alarmLiveCount');
+        if (c){ c.style.display = n > 0 ? '' : 'none'; c.textContent = txt; }
+      }
+    }catch(e){}
+  }
+  poll();
+  setInterval(poll, 10000);
+})();
+</script>
+
+<script src="/static/js/app.js"></script>
+
+<script>const _canEdit=true;</script>
+<script src="/static/js/departments.js?v=1796725812"></script><script>initDepartments();</script>
+
+<script src="/static/js/plant_faults.js?v=1796725812"></script>
+<script>initPlantFaults();</script>
+
+
+
+<!-- (The "Dashboard is landscape only" popup + its rotate-detection script
+     used to live here. The dashboard now renders in portrait too, so there
+     is nothing to intercept — the nav link works like every other link.) -->
+</body>
+</html>

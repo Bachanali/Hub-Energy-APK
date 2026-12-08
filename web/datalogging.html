@@ -1,0 +1,1248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Operator terminals: suppress the browser's right-click menu so the app
+       feels like a fixed HMI panel rather than a web page (no "view source",
+       "reload", "save image as" for people using the plant screens). -->
+  <script>document.addEventListener('contextmenu', e => e.preventDefault());</script>
+  <!--
+    LOGOUT RULES: closing a single tab must NOT sign you out; closing the whole
+    browser, or clicking "Sign out", must. While this page is open it must never
+    sign anyone out either — only a fresh page load may decide that.
+
+    A web page cannot hear the browser quit: "no tab of this site is open" looks
+    identical whether the user closed one of three tabs or shut Chrome down. So
+    the app keeps its own list of open tabs in localStorage (shared by every tab
+    of this site) and stamps a "closed" marker to tell the two cases apart:
+
+      • every authed page registers itself under a per-tab id (kept in
+        sessionStorage) and refreshes that entry every BEAT_MS; an entry that
+        stops beating is dropped after LIVE_MS, which also covers a tab Chrome
+        discarded to save memory;
+      • on pagehide/beforeunload the tab removes itself, and if that emptied the
+        list it stamps K_CLOSED with its own tab id. pagehide also fires on an
+        ordinary same-tab navigation, where the NEXT load carries the SAME
+        sessionStorage id and proves the tab never closed — so the next load
+        makes the call, never this event;
+      • a load whose tab id DIFFERS from the stamped one may only sign out after
+        clearing THREE proof-of-life guards (below), then waiting GRACE_MS for a
+        sibling tab to show up. Sibling appears → drop the stamp, stay in.
+        Nothing appears → /logout (which also clears the Flask session).
+
+    THE THREE GUARDS — each one is a case where the browser is provably still
+    running, so the stamp must be dropped instead of logging anyone out:
+      1. stamp.id === me  → same-tab navigation (F5, link click, redirect).
+      2. document.wasDiscarded === true → Chrome Memory Saver had unloaded this
+         tab to free RAM and just restored it; the browser never quit, only
+         sessionStorage did, which is exactly why the ids differ.
+      3. age < STAMP_MIN_AGE → the stamp was written moments ago, so this is the
+         same still-running browser (tab closed then reopened, or a session
+         restore that loaded right away). Without this guard the old code
+         logged people out ~30s after they merely closed and reopened a tab.
+
+    GRACE_MS is the one dial worth knowing: how long a restored browser gets to
+    prove it is alive before the first load signs out. Raising it keeps you
+    signed in when you come back quickly after closing everything; lowering it
+    signs out at the first sign of life.
+
+    Independently of this, the Flask session cookie is a browser-session cookie
+    (app.py: SESSION_COOKIE_EXPIRES = None, no Expires/Max-Age), so a normal
+    Chrome quit drops it server-side too. Both paths end in the same place, and
+    neither can fire while another tab of this site is still open.
+  -->
+  <script>
+  (function(){
+    var K_TABS='hub_tabs', K_CLOSED='hub_closed', K_ID='hub_tab_id';
+    var BEAT_MS=5000;      // how often a live tab refreshes its entry
+    var LIVE_MS=120000;    // entry older than this = that tab is gone
+    var STAMP_MIN_AGE=300000; // a stamp younger than this is never "browser closed"
+    var GRACE_MS=10000;    // how long other tabs get to prove the browser lives
+    var get=function(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } };
+    var put=function(k,v){ try{ localStorage.setItem(k,v); }catch(e){} };
+    var del=function(k){ try{ localStorage.removeItem(k); }catch(e){} };
+
+    var me;
+    try{ me = sessionStorage.getItem(K_ID);
+         if(!me){ me = Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+                  sessionStorage.setItem(K_ID, me); } }
+    catch(e){ me = 'shared'; }   // no sessionStorage → one shared entry, still correct
+
+    // Read the open-tab list, drop entries whose tab stopped beating, then
+    // re-register this tab. Returns the live list including us.
+    function tabs(){
+      var m={}, now=Date.now(), raw=get(K_TABS);
+      if(raw){ try{ m = JSON.parse(raw) || {}; }catch(e){ m={}; } }
+      for(var id in m){ if(!Object.prototype.hasOwnProperty.call(m,id) || now-m[id] > LIVE_MS) delete m[id]; }
+      m[me] = now;
+      put(K_TABS, JSON.stringify(m));
+      return m;
+    }
+    function anotherTabOpen(m){
+      var now=Date.now();
+      for(var id in m){
+        if(id!==me && Object.prototype.hasOwnProperty.call(m,id) && now-m[id] <= LIVE_MS) return true;
+      }
+      return false;
+    }
+
+    tabs();   // register on every load, including bfcache restores
+
+    // Refreshes the registry on a schedule (or on wake). A beating tab is also
+    // proof the browser never actually quit, so it drops a leftover "closed"
+    // stamp — otherwise a stale stamp could log someone out minutes later on
+    // their next navigation, even though their tab is, and was, open.
+    var beat = function(){ tabs(); if(get(K_CLOSED)) del(K_CLOSED); };
+
+    var stamp = null;
+    var raw = get(K_CLOSED);
+    if(raw){ try{ stamp = JSON.parse(raw); }catch(e){ stamp = null; } }
+
+    // PROOF-OF-LIFE GUARDS. Each one proves the browser is still running, so a
+    // leftover stamp must be dropped rather than used to sign anyone out:
+    //   1. stamp.id === me → same-tab navigation (F5, link click, redirect):
+    //      the tab kept its sessionStorage id, so neither tab nor browser closed;
+    //   2. document.wasDiscarded → Chrome Memory Saver had unloaded this tab to
+    //      free RAM and just restored it: the browser never quit, only
+    //      sessionStorage did — which is exactly why the ids differ;
+    //   3. age < STAMP_MIN_AGE → the stamp was written moments ago, so this is
+    //      the same still-running browser (tab closed then reopened, or a
+    //      restore that loaded straight away). Without this guard the old code
+    //      signed people out ~30s after they merely closed and reopened a tab.
+    var aliveProof = false;
+    if(stamp){
+      if(stamp.id === me) aliveProof = true;
+      else if(document.wasDiscarded) aliveProof = true;
+      else if(Date.now() - (stamp.t||0) < STAMP_MIN_AGE) aliveProof = true;
+    }
+
+    if(stamp && !aliveProof){
+      // This load is a different tab, the stamp is old and the tab was not
+      // discarded — it may be a browser that was closed and is now restoring a
+      // dead session. Give any surviving sibling a moment to register itself
+      // before treating it as "browser was closed".
+      var waited=0;
+      var poll=setInterval(function(){
+        waited += 250;
+        var m=tabs();   // also re-registers us and prunes dead entries
+        var alive=anotherTabOpen(m);
+        if(alive || waited>=GRACE_MS){
+          clearInterval(poll);
+          if(alive){ del(K_CLOSED); return; }        // user only closed a tab
+          del(K_TABS);
+          window.location.replace('/logout');         // browser was closed
+        }
+      },250);
+    } else {
+      // Normal case, or one of the three guards above cleared the stamp:
+      // navigation / discarded-tab restore / just-closed-then-reopened.
+      if(stamp) del(K_CLOSED);
+      setInterval(beat, BEAT_MS);
+    }
+
+    // A tab that comes back to life (bfcache restore, or a tab Chrome had
+    // discarded/frozen and the operator switches back to) re-registers at once
+    // instead of waiting for its next scheduled beat.
+    window.addEventListener('pageshow', beat);
+    document.addEventListener('visibilitychange', function(){ if(!document.hidden) beat(); });
+
+    // Closing this tab: drop out of the list, and if that emptied it, stamp
+    // K_CLOSED with our own tab id. We must NOT decide anything here: this
+    // event also fires on ordinary same-tab navigation, where the NEXT page
+    // load carries the same sessionStorage id and proves the tab (and browser)
+    // never closed. The next page load makes that call — id matches = navigation;
+    // id differs = a new tab/browser start, the stamp was a real close.
+    var leave=function(){
+      var m=tabs(); delete m[me];
+      var left=false;
+      for(var id in m){ if(Object.prototype.hasOwnProperty.call(m,id)){ left=true; break; } }
+      put(K_TABS, JSON.stringify(m));
+      if(!left) put(K_CLOSED, JSON.stringify({ t: Date.now(), id: me }));
+    };
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('beforeunload', leave);
+  })();
+  </script>
+  <title>Data Logging — Hub Energy</title>
+  <link rel="icon" id="favicon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%23f59e0b'/%3E%3Cpath%20d='M17.5%204%208%2018h6l-1.5%2010L24%2013h-6z'%20fill='%231a1206'/%3E%3C/svg%3E">
+  <!-- Self-hosted: this app runs on plant networks with no internet access.
+       CDN scripts/fonts (Tailwind Play CDN, Google Fonts, Chart.js) would
+       fail silently there — Tailwind failing to load means every utility
+       class (grid, flex, spacing...) does nothing, which is exactly what
+       broke the card layout. Everything below is served from this app. -->
+  
+  <link rel="preload" href="/static/vendor/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/vendor/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/vendor/tailwind.min.css">
+  <link rel="stylesheet" href="/static/vendor/fonts.css">
+  <link rel="stylesheet" href="/static/css/style.css?v=1796725812">
+  
+  
+  
+</head>
+<body data-page="datalogging">
+<!-- (The old "portrait redirect" — which kicked a phone off the dashboard to
+     /plants — used to live here. Portrait phones now VIEW the dashboard; the
+     compact phone-portrait styles make it usable, so the redirect is gone.) -->
+<script>
+/* ╀─ PHONE-PORTRAIT MODE ────────────────────────────────────────────
+   Some phone WebViews and "desktop site" mode lie to CSS media queries
+   (viewport ~980px, pointer reported as fine). A pure @media rule then
+   never fires, chart buttons shrink to icon size while their text labels
+   stay visible → icons and text overlap. So the compact phone styles key
+   off this class instead, set from every orientation signal we have (same
+   detection the dashboard redirect uses), refreshed on rotate/resize and
+   by a cheap watchdog.
+
+   In portrait it also swaps every chart datetime-local picker to a plain
+   DATE picker — the time part is what makes it too wide for one row —
+   and restores it (with T00:00) when back in landscape. window.setDTValue
+   lets page scripts write these inputs without caring which type is
+   active (a datetime value written into a date input would clear it). */
+(function(){
+  function touch(){
+    try{ if(matchMedia('(pointer:coarse)').matches) return true; }catch(e){}
+    return 'ontouchstart' in window || navigator.maxTouchPoints>0;
+  }
+  function portrait(){
+    if(typeof window.orientation==='number' && !isNaN(window.orientation))
+      return window.orientation===0 || window.orientation===180;
+    try{ var t=(window.screen&&window.screen.orientation&&window.screen.orientation.type)||'';
+         if(t.indexOf('portrait')===0) return true;
+         if(t.indexOf('landscape')===0) return false; }catch(e){}
+    try{ if(matchMedia('(orientation:portrait)').matches) return true;
+         if(matchMedia('(orientation:landscape)').matches) return false; }catch(e){}
+    return window.innerHeight > window.innerWidth;
+  }
+  window.setDTValue = function(el, v){
+    if(!el) return;
+    try{ if(el.type==='date') v = String(v).slice(0,10); }catch(e){}
+    el.value = v;
+  };
+  function apply(){
+    var on = touch() && portrait();
+    document.documentElement.classList.toggle('phone-portrait', on);
+    var els = document.querySelectorAll(
+      '.chart-tools input[type="datetime-local"], .chart-tools input[type="date"]');
+    els.forEach(function(i){
+      if(on && i.type==='datetime-local'){
+        var v = i.value;
+        i.type = 'date';                       // browser keeps the date part
+        if(!i.value && v) i.value = String(v).slice(0,10);
+      } else if(!on && i.type==='date'){
+        var d = i.value;
+        i.type = 'datetime-local';
+        i.value = (d && d.length===10) ? d+'T00:00' : d;
+      }
+    });
+    if(window.__ppChartSync) window.__ppChartSync();   // legend button/height mode
+    if(window.sldRefit) window.sldRefit();             // keep SLD centred in portrait
+  }
+  apply();
+  setInterval(apply, 1000);
+  window.addEventListener('orientationchange', function(){
+    [100,400,1000].forEach(function(ms){ setTimeout(apply, ms); });
+  });
+  window.addEventListener('resize', function(){ setTimeout(apply, 150); });
+  try{
+    var so = window.screen && window.screen.orientation;
+    if(so && so.addEventListener)
+      so.addEventListener('change', function(){ setTimeout(apply, 100); });
+  }catch(e){}
+})();
+</script>
+<script>
+/* ╀─ CHART LEGEND DROPDOWN (phone portrait) ────────────────────────
+   Chart.js draws its legend INSIDE the canvas, so on a phone it eats
+   a big strip of the plot area. In portrait the built-in legend is
+   turned off, a small layers button appears on each chart, and the
+   legend becomes a tappable drop-down sheet (tap a series to show /
+   hide it — exactly what the old in-canvas legend did). Landscape and
+   desktop keep the normal in-canvas legend. */
+(function(){
+  if(!window.Chart) return;
+  var sheet = null, activeChart = null;
+
+  function ensureSheet(){
+    if(sheet) return sheet;
+    sheet = document.createElement('div');
+    sheet.id = 'ppLegendSheet';
+    sheet.innerHTML =
+      '<div class="pp-leg-back" data-close="1"></div>' +
+      '<div class="pp-leg-card" role="dialog" aria-label="Chart legend">' +
+        '<div class="pp-leg-head"><span>Chart Legend</span>' +
+          '<button type="button" class="pp-leg-x" data-close="1" aria-label="Close">✕</button></div>' +
+        '<div class="pp-leg-list"></div>' +
+        '<div class="pp-leg-foot"><button type="button" class="pp-leg-all">Show all</button></div>' +
+      '</div>';
+    sheet.addEventListener('click', function(ev){
+      if(ev.target.closest('[data-close]')) sheet.classList.remove('open');
+    });
+    document.body.appendChild(sheet);
+    return sheet;
+  }
+
+  function renderSheet(ch){
+    var list = sheet.querySelector('.pp-leg-list');
+    var ds = ch.data.datasets || [];
+    list.innerHTML = ds.length ? ds.map(function(d,i){
+      var on = ch.isDatasetVisible(i);
+      var col = d.borderColor || d.backgroundColor || '#94a3b8';
+      return '<button type="button" class="pp-leg-item' + (on?'':' off') + '" data-i="' + i + '">' +
+        '<span class="pp-sw" style="background:' + col + '"></span>' +
+        '<span class="pp-lb">' + (d.label || ('Series ' + (i+1))) + '</span>' +
+        '<span class="pp-tick">' + (on ? '✓' : '') + '</span></button>';
+    }).join('') : '<div class="pp-leg-empty">No series in this period</div>';
+    list.querySelectorAll('.pp-leg-item').forEach(function(b){
+      b.addEventListener('click', function(){
+        var i = +b.getAttribute('data-i');
+        ch.setDatasetVisibility(i, !ch.isDatasetVisible(i));
+        ch.update();
+        renderSheet(ch);
+      });
+    });
+    sheet.querySelector('.pp-leg-all').onclick = function(){
+      ds.forEach(function(_, i){ ch.setDatasetVisibility(i, true); });
+      ch.update();
+      renderSheet(ch);
+    };
+  }
+
+  function openSheet(ch){
+    ensureSheet();
+    activeChart = ch;
+    renderSheet(ch);
+    sheet.classList.add('open');
+  }
+
+  function charts(){
+    var out = [];
+    document.querySelectorAll('canvas').forEach(function(c){
+      var ch = Chart.getChart(c);
+      if(ch) out.push({ch: ch, c: c});
+    });
+    return out;
+  }
+
+  function sync(){
+    var pp = document.documentElement.classList.contains('phone-portrait');
+    charts().forEach(function(o){
+      var ch = o.ch, wrap = o.c.parentElement;
+      /* In-canvas legend: on for desktop/landscape, off for portrait.
+         IMPORTANT: only ever assign the LEAF (`display`). Re-assigning a
+         container (`ch.options.plugins = ch.options.plugins`) hands the
+         option-resolver proxy back to itself → RangeError recursion and a
+         broken chart on the next update. */
+      var pl = ch.options.plugins;
+      var want = !pp;
+      if(pl && pl.legend){
+        if(pl.legend.display !== want){ pl.legend.display = want; ch.update('none'); }
+      } else if(pl){
+        ch.options.plugins.legend = {display: want};   // fresh plain object
+        ch.update('none');
+      } else {
+        ch.options.plugins = {legend: {display: want}};
+        ch.update('none');
+      }
+      if(!wrap) return;
+      var btn = wrap.querySelector('.pp-legend-btn');
+      if(pp && !btn){
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pp-legend-btn';
+        btn.title = 'Chart legend';
+        btn.setAttribute('aria-label', 'Chart legend');
+        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+          'stroke-width="2.2" stroke-linecap="round"><path d="M4 5h16M4 12h10M4 19h7"/></svg>';
+        btn.addEventListener('click', function(ev){
+          ev.stopPropagation();
+          var ch2 = Chart.getChart(o.c);
+          if(ch2) openSheet(ch2);
+        });
+        wrap.appendChild(btn);
+      } else if(!pp && btn){
+        btn.remove();
+        if(sheet && sheet.classList.contains('open')) sheet.classList.remove('open');
+      }
+    });
+  }
+
+  window.__ppChartSync = function(){ try{ sync(); }catch(e){} };
+  window.__ppChartSync();
+  setInterval(window.__ppChartSync, 1200);   // charts are built after page load
+})();
+</script>
+<div class="shell">
+
+  <!-- Arrow shown when the sidebar is hidden; click to slide it open -->
+  <button class="side-arrow" id="sidebarArrow" title="Show menu" aria-label="Show menu">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+  </button>
+
+  <!-- ===================== SIDEBAR ===================== -->
+  <aside class="sidebar hidden" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark" id="sbLogo">⚡</div>
+      <div class="brand-name label-text"><span id="sbName">Hub Energy</span><small id="sbSub">Online Monitoring</small></div>
+    </div>
+
+    <div class="side-page label-text">
+      <div class="crumb">Configuration / Data Logging</div>
+      <h1>Data Logging</h1>
+    </div>
+
+    <div class="side-status">
+      <span class="pill"><span class="dot live"></span> <span class="label-text">Live</span></span>
+      <span class="pill mono clock label-text" id="clock">--:--:--</span>
+    </div>
+
+    <nav class="nav">
+      
+      
+      
+      <a href="/"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M3 13h8V3H3v10Zm0 8h8v-6H3v6Zm10 0h8V11h-8v10Zm0-18v6h8V3h-8Z"/>
+        </svg>
+        <span class="label-text">Dashboard</span>
+        
+      </a>
+      
+      
+      
+      <a href="/plants"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M2 20h20"/><path d="M4 20V10l6 4V10l6 4V6h4v14"/><path d="M8 6h0"/>
+        </svg>
+        <span class="label-text">Plant</span>
+        
+      </a>
+      
+      
+      
+      <a href="/departments"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4M9 9h0M9 12h0M9 15h0"/>
+        </svg>
+        <span class="label-text">Departments</span>
+        
+      </a>
+      
+      
+      
+      <a href="/devices"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M4 4h16v12H4z"/><path d="M2 20h20"/><path d="M9 16v4"/><path d="M15 16v4"/><path d="M8 8h8"/><path d="M8 11h5"/>
+        </svg>
+        <span class="label-text">Devices</span>
+        
+      </a>
+      
+      
+      
+      <a href="/tag_mapping"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M20.6 13.4 13 21a2 2 0 0 1-2.8 0L3 13.8V4h9.8l7.8 7.6a2 2 0 0 1 0 1.8Z"/><path d="M7.5 7.5h0"/>
+        </svg>
+        <span class="label-text">Tag Mapping</span>
+        
+      </a>
+      
+      
+      
+      <a href="/datalogging"
+         class="active" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M3 3v18h18"/><path d="M7 14l3-3 3 3 4-5"/><path d="M7 9h0"/>
+        </svg>
+        <span class="label-text">Data Logging</span>
+        
+      </a>
+      
+      
+      
+      <a href="/reports"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h8"/>
+        </svg>
+        <span class="label-text">Reports</span>
+        
+      </a>
+      
+      
+      
+      <a href="/alarms"
+         class="" id="alarmNavLink">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>
+        </svg>
+        <span class="label-text">Alarms</span>
+        <span id="alarmBadge" class="alarm-badge" style="display:none">0</span>
+      </a>
+      
+      
+      
+      <a href="/connectivity"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M22 7l-10 6L2 7"/>
+        </svg>
+        <span class="label-text">Connectivity</span>
+        
+      </a>
+      
+      
+      
+      <a href="/data_editor"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z"/>
+        </svg>
+        <span class="label-text">Data Editor</span>
+        
+      </a>
+      
+      
+      
+      <a href="/usermanagement"
+         class="" >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-linecap="round" stroke-linejoin="round"
+             style="width:16px;height:16px;flex-shrink:0">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/>
+        </svg>
+        <span class="label-text">User Management</span>
+        
+      </a>
+      
+      
+    </nav>
+
+    <div class="side-foot">
+      <div class="side-user">
+        <span class="pill badge-role">Admin</span>
+        <span class="muted text-sm label-text side-user-name">admin</span>
+        <a href="/logout" class="btn btn-sm btn-ghost" title="Sign out">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+        </a>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ===================== MAIN ===================== -->
+  <div class="main">
+    <main class="content">
+      <!-- Company / project banner + alarm button — on EVERY page (except
+           the login page, because login.html does not extend base). -->
+      
+
+<header class="page-banner">
+  
+  <div class="pb-mark">
+    ⚡
+  </div>
+  <div class="pb-text">
+    <div class="pb-company">Hub Energy</div>
+    <div class="pb-project">Energy Monitoring</div>
+  </div>
+  
+  <div style="margin-left:auto;position:relative;z-index:2;flex:none">
+    
+<!-- Shared alarm indicator for Dashboard / Plants / Departments / Devices.
+     GREEN when there is no active fault, RED + count when there is — clicking
+     it opens the Alarm Center. The live count is pushed by the badge poller in
+     base.html (one /api/alarms/events?since_id=-1 call per page). -->
+<style>
+.alarm-live-btn{display:inline-flex;align-items:center;gap:.5rem;
+  padding:.42rem .95rem;border-radius:999px;font-size:.8rem;font-weight:800;
+  text-decoration:none;white-space:nowrap;transition:background .2s,box-shadow .2s;
+  border:1px solid transparent;line-height:1.2}
+.alarm-live-btn.alarms-off{background:#047857;color:#ffffff;border-color:#047857}
+.alarm-live-btn.alarms-on{background:#dc2626;color:#ffffff;border-color:#dc2626;
+  animation:albPop 1.5s ease-in-out infinite}
+.alarm-live-btn .alb-icon{font-size:.9rem;line-height:1}
+.alarm-live-btn .alb-count{background:#ffffff;color:#dc2626;border-radius:999px;
+  padding:1px 7px;font-size:.72rem;font-weight:900;min-width:20px;text-align:center;
+  box-shadow:0 1px 3px rgba(0,0,0,.18)}
+@keyframes albPop{0%,100%{box-shadow:0 2px 8px rgba(220,38,38,.45);transform:none}
+  50%{box-shadow:0 3px 16px rgba(220,38,38,.85);transform:translateY(-1px)}}
+@media (prefers-reduced-motion:reduce){
+  .alarm-live-btn.alarms-on{animation:none;box-shadow:0 2px 8px rgba(220,38,38,.5)}
+}
+</style>
+<a id="alarmLiveBtn" href="/alarms" class="alarm-live-btn alarms-off"
+   title="Active alarm dekhein — Alarm Center kholein">
+  <span class="alb-icon">🔔</span>
+  <span class="alb-label">Alarms</span>
+  <span id="alarmLiveCount" class="alb-count" style="display:none">0</span>
+</a>
+
+  </div>
+</header>
+
+      
+<style>
+  .dl-hero{background:linear-gradient(135deg,#0f1729 0%,#18263f 55%,#16324a 100%);border-radius:18px;padding:22px 24px;color:#e6edf7;
+    box-shadow:0 10px 30px -12px rgba(15,23,41,.45);margin-bottom:18px;position:relative;overflow:hidden}
+  .dl-hero:before{content:"";position:absolute;inset:0;background:radial-gradient(500px 180px at 10% 0%,rgba(245,158,11,.16),transparent 60%),radial-gradient(400px 160px at 90% 100%,rgba(56,189,248,.10),transparent 60%);pointer-events:none}
+  .dl-hero-inner{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;position:relative}
+  .dl-hero-title{display:flex;align-items:flex-start;gap:14px}
+  .dl-hero-icon{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,#f59e0b,#d97706);color:#1a1206;font-size:22px;box-shadow:0 8px 18px rgba(245,158,11,.28);flex:none}
+  .dl-hero h1{margin:0;font-size:1.45rem;font-weight:800;color:#fff}
+  .dl-hero .sub{margin-top:4px;color:#9fb0c9;font-size:.82rem;line-height:1.55;max-width:760px}
+  .dl-pill{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(148,163,184,.18);color:#cbd5e1;font-size:.72rem;font-weight:700}
+  .dl-card{background:#fff;border:1px solid #e5eaf1;border-radius:16px;box-shadow:0 6px 20px -14px rgba(15,23,41,.28);overflow:hidden}
+  .dl-card-h{padding:16px 20px;border-bottom:1px solid #edf1f5;background:linear-gradient(180deg,#fcfdff,#fff);display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .dl-card-h h2{margin:0;font-size:1rem;font-weight:800;color:#0f1729}
+  .dl-card-h .sub{margin-top:4px;font-size:.78rem;color:#64748b;line-height:1.5}
+  .dl-card-b{padding:18px 20px}
+  .dl-stat{background:#f8fafc;border:1px solid #e6ebf2;border-radius:14px;padding:16px}
+  .dl-stat-label{font-size:.68rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b;margin-bottom:6px}
+  .dl-stat-val{font-size:1.8rem;font-weight:800;font-family:'JetBrains Mono',ui-monospace,monospace;color:#0f1729;line-height:1.1}
+  .dl-field label,.dl-field > span{display:block;font-size:.72rem;font-weight:800;color:#64748b;margin-bottom:6px;letter-spacing:.04em;text-transform:uppercase}
+  .dl-field .inp,.dl-field select{min-height:42px;border-radius:10px}
+  .dl-help{font-size:.74rem;color:#64748b;line-height:1.55}
+  .dl-filters{display:flex;gap:12px;flex-wrap:wrap;align-items:end;padding:0 20px 16px}
+  .dl-filter{min-width:180px;flex:1}
+  .dl-filter label{display:block;font-size:.68rem;font-weight:800;color:#64748b;margin-bottom:6px;letter-spacing:.05em;text-transform:uppercase}
+  .dl-filter .inp,.dl-filter select{min-height:42px;border-radius:10px;width:100%}
+  .dl-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+  .dl-table-wrap .grid{width:100%;min-width:860px;table-layout:auto}
+  .dl-table-wrap .grid th{background:#f8fafc;color:#475569;font-size:.69rem;letter-spacing:.06em;text-transform:uppercase;font-weight:800;border-bottom:1px solid #e5eaf1;padding:12px 14px;white-space:nowrap;text-align:center}
+  .dl-table-wrap .grid td{padding:12px 14px;font-size:.82rem;color:#334155;vertical-align:middle;border-bottom:1px solid #f1f5f9;text-align:center}
+  .dl-table-wrap .grid tbody tr:hover{background:#fafcff}
+  @media (max-width: 900px){
+    .dl-hero{padding:18px 16px}
+    .dl-card-h,.dl-card-b{padding:14px 16px}
+    .dl-filters{padding:0 16px 14px;display:grid;grid-template-columns:1fr 1fr}
+    .dl-filter{min-width:0}
+  }
+  @media (max-width: 560px){
+    .dl-filters{grid-template-columns:1fr}
+  }
+  html.phone-portrait .dl-filters{display:grid !important;grid-template-columns:1fr 1fr}
+  html.phone-portrait .dl-filter{min-width:0;width:100%}
+  @media (max-width:420px){ html.phone-portrait .dl-filters{grid-template-columns:1fr !important} }
+
+  /* comm timing fields */
+  #commTimingPanel label.text-sm{font-size:.72rem !important;font-weight:800;color:#64748b !important;letter-spacing:.04em;text-transform:uppercase}
+  #commTimingPanel .inp{min-height:42px;border-radius:10px}
+  #commTimingPanel .text-xs.text-slate-500{color:#94a3b8 !important;line-height:1.45}
+
+  /* mobile portrait: 3 timing fields per row */
+  html.phone-portrait #commTimingPanel .dl-card-b > .grid{grid-template-columns:repeat(3,minmax(0,1fr)) !important;gap:10px !important}
+  html.phone-portrait #commTimingPanel .dl-card-b > .grid > div{text-align:center}
+  html.phone-portrait #commTimingPanel .inp{min-height:38px;font-size:12px;padding:6px 8px;text-align:center}
+  html.phone-portrait #commTimingPanel label.text-sm{font-size:.6rem !important;line-height:1.2;margin-bottom:4px !important;text-align:center;display:block}
+  html.phone-portrait #commTimingPanel .text-xs.text-slate-500{font-size:.58rem !important;line-height:1.25;text-align:center}
+  @media (max-width:420px){
+    html.phone-portrait #commTimingPanel .dl-card-b > .grid{grid-template-columns:repeat(3,minmax(0,1fr)) !important}
+  }
+</style>
+
+<div class="dl-hero">
+  <div class="dl-hero-inner">
+    <div class="dl-hero-title">
+      <div class="dl-hero-icon">🗄️</div>
+      <div>
+        <h1>Data Logging</h1>
+        <div class="sub">Manage logging engine, communication timing, and per-device logging status from one place.</div>
+      </div>
+    </div>
+    <div class="dl-pill">CONFIGURATION</div>
+  </div>
+</div>
+
+
+<div class="grid-2 gap-5">
+  <!-- Left: Global settings -->
+  <div class="dl-card">
+    <div class="dl-card-h">
+      <div>
+        <h2>⚙️ Logging Engine</h2>
+        <div class="sub">Controls how often telemetry is written to the log database</div>
+      </div>
+    </div>
+    <div class="dl-card-b space-y-4">
+      <div class="dl-field">
+        <label for="interval">Logging Interval</label>
+        <select id="interval" class="inp" >
+          <option value="300">Every 5 minutes</option>
+          <option value="600">Every 10 minutes</option>
+          <option value="900">Every 15 minutes</option>
+          <option value="1800">Every 30 minutes</option>
+          <option value="3600">Every 1 hour</option>
+          <option value="7200">Every 2 hours</option>
+        </select>
+      </div>
+      <div class="dl-field">
+        <span>Active Logging Status</span>
+        <div class="flex items-center gap-3 flex-wrap">
+          <button id="activeBtn" onclick="toggleActive()" class="btn btn-amber px-4 py-2 text-sm">
+            • Active
+          </button>
+          <span class="dl-help">Polling continues either way; this gates disk writes.</span>
+        </div>
+      </div>
+      <div class="dl-field">
+        <span>Alarm Function</span>
+        <div class="flex items-center gap-3 flex-wrap">
+          <button id="alarmMasterBtn" onclick="toggleAlarmMaster()" class="btn btn-secondary px-4 py-2 text-sm">
+            🔕 Alarms Off
+          </button>
+          <span class="dl-help">Master switch for meter alarms (disconnect/connect/enable/disable and value limits). When OFF, no user sees any alarm.</span>
+        </div>
+      </div>
+      
+      <button class="btn btn-amber w-full py-2" onclick="saveGlobal()">Save Settings</button>
+      
+    </div>
+  </div>
+
+  <!-- Right: Status -->
+  <div class="dl-card">
+    <div class="dl-card-h">
+      <div>
+        <h2>📊 Status</h2>
+        <div class="sub">Current engine state</div>
+      </div>
+    </div>
+    <div class="dl-card-b space-y-4">
+      <div class="dl-stat">
+        <div class="dl-stat-label">Logging</div>
+        <div id="statusText" class="dl-stat-val" style="color:#059669">ACTIVE</div>
+      </div>
+      <div class="dl-stat">
+        <div class="dl-stat-label">Write Interval</div>
+        <div id="intervalText" class="dl-stat-val">5 <span style="font-size:.85rem;color:#64748b;font-weight:700">min</span></div>
+      </div>
+      <div class="dl-help">
+        Readings are queued in memory and flushed in batches. If the Excel file is open or locked, rows are retried — nothing is dropped.
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Communication Timing (Modbus master settings) — admin only -->
+
+<div class="dl-card mt-5" id="commTimingPanel">
+  <div class="dl-card-h">
+    <div>
+      <h2>⚙️ Communication Timing</h2>
+      <div class="sub">How the poller talks to the meters — tune these to match your gateways</div>
+    </div>
+    <button onclick="saveTiming()" id="saveTimingBtn" class="btn btn-amber px-4 py-2 text-sm">Save Timing</button>
+  </div>
+  <div class="dl-card-b">
+    <div class="grid gap-4" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+      <div>
+        <label class="text-sm text-white block mb-1">Connect Timeout (s)</label>
+        <input id="tConnTO" type="number" min="0.2" max="30" step="0.1" class="inp w-full">
+        <div class="text-xs text-slate-500 mt-1">How long to wait for a gateway to connect</div>
+      </div>
+      <div>
+        <label class="text-sm text-white block mb-1">Connect Attempts</label>
+        <input id="tConnTries" type="number" min="1" max="10" step="1" class="inp w-full">
+        <div class="text-xs text-slate-500 mt-1">Connect tries before giving up</div>
+      </div>
+      <div>
+        <label class="text-sm text-white block mb-1">Request Timeout (ms)</label>
+        <input id="tReqTO" type="number" min="100" max="30000" step="50" class="inp w-full">
+        <div class="text-xs text-slate-500 mt-1">Wait time for one meter reply</div>
+      </div>
+      <div>
+        <label class="text-sm text-white block mb-1">Request Attempts</label>
+        <input id="tReqTries" type="number" min="1" max="10" step="1" class="inp w-full">
+        <div class="text-xs text-slate-500 mt-1">Read tries before it counts as a timeout</div>
+      </div>
+      <div>
+        <label class="text-sm text-white block mb-1">Inter-Request Delay (ms)</label>
+        <input id="tInterReq" type="number" min="0" max="5000" step="10" class="inp w-full">
+        <div class="text-xs text-slate-500 mt-1">Pause between reads (0 = fastest)</div>
+      </div>
+      <div>
+        <label class="text-sm text-white block mb-1">Timeouts to Demote</label>
+        <input id="tDemote" type="number" min="1" max="10" step="1" class="inp w-full">
+        <div class="text-xs text-slate-500 mt-1">Failed reads before a meter is marked offline</div>
+      </div>
+      <div>
+        <label class="text-sm text-white block mb-1">Demotion Period (ms)</label>
+        <input id="tDemotePeriod" type="number" min="1000" max="600000" step="1000" class="inp w-full">
+        <div class="text-xs text-slate-500 mt-1">How long an offline meter is skipped before retry</div>
+      </div>
+      <div>
+        <label class="text-sm text-white block mb-1">⚡ Parallel Meters / Gateway</label>
+        <input id="tLanes" type="number" min="1" max="8" step="1" class="inp w-full">
+        <div class="text-xs text-slate-500 mt-1">Read this many meters at once on each gateway (1 = one-by-one, safest). Higher = faster cycle if your gateway supports multiple connections.</div>
+      </div>
+      <div>
+        <label class="text-sm text-white block mb-1">🧩 Tags per Modbus Request</label>
+        <input id="tMaxTags" type="number" min="0" max="40" step="1" class="inp w-full">
+        <div class="text-xs text-slate-500 mt-1">Split a meter's tags into chunks of this size per read (e.g. 4 = read 4 tags at a time). Smaller = more robust on weak meters. 0 = one big block.</div>
+      </div>
+      <div>
+        <label class="text-sm text-white block mb-1">🅿️ Park Offline Meter After (min)</label>
+        <input id="tParkMin" type="number" min="0" max="1440" step="1" class="inp w-full">
+        <div class="text-xs text-slate-500 mt-1">A meter offline this long is treated as switched off and dropped from live polling to speed up cycles (0 = never park).</div>
+      </div>
+      <div>
+        <label class="text-sm text-white block mb-1">🔁 Re-check Parked Meter Every (min)</label>
+        <input id="tRetryMin" type="number" min="1" max="60" step="1" class="inp w-full">
+        <div class="text-xs text-slate-500 mt-1">A parked meter is retried this often; if it answers it rejoins live polling.</div>
+      </div>
+      <div>
+        <label class="text-sm text-white block mb-1">Re-check Attempts</label>
+        <input id="tOfflineRetries" type="number" min="1" max="5" step="1" class="inp w-full">
+        <div class="text-xs text-slate-500 mt-1">Read attempts per re-check of a parked meter.</div>
+      </div>
+      <div>
+        <label class="text-sm text-white block mb-1">🔍 Background Sweep Every (min)</label>
+        <input id="tSweepMin" type="number" min="0" max="1440" step="1" class="inp w-full">
+        <div class="text-xs text-slate-500 mt-1">With no page open, still read every meter this often so a freshly opened page shows correct LIVE/OFF at once — only a meter that really failed comes up red. 0 = off (meters are then only read when a page or the logger needs them).</div>
+      </div>
+    </div>
+    <div id="timingMsg" class="text-sm mt-3"></div>
+  </div>
+</div>
+
+
+<!-- Per-device logging table -->
+<div class="dl-card mt-5">
+  <div class="dl-card-h">
+    <div>
+      <h2>📋 Per-Device Logging</h2>
+      <div class="sub">Enable logging for each device individually. New devices start with logging OFF — enable after verifying tags.</div>
+    </div>
+    
+    <div class="flex gap-2 flex-wrap">
+      <button onclick="enableAll()" class="btn btn-secondary text-sm px-3 py-1.5">Enable All</button>
+      <button onclick="disableAll()" class="btn btn-danger text-sm px-3 py-1.5">Disable All</button>
+    </div>
+    
+  </div>
+  <!-- Filters -->
+  <div class="dl-filters" id="logFilters" style="display:none">
+    <div class="dl-filter">
+      <label>Plant</label>
+      <select id="dlPlant" class="inp text-sm" onchange="onLogFilterChange()">
+        <option value="">-- All plants --</option>
+      </select>
+    </div>
+    <div class="dl-filter">
+      <label>Department</label>
+      <select id="dlDept" class="inp text-sm" onchange="onLogFilterChange()">
+        <option value="">-- All departments --</option>
+      </select>
+    </div>
+    <div class="dl-filter">
+      <label>Meter</label>
+      <select id="dlMeter" class="inp text-sm" onchange="onLogFilterChange()">
+        <option value="">-- All meters --</option>
+      </select>
+    </div>
+    <div id="dlCount" class="text-xs text-slate-500" style="padding-bottom:10px;font-weight:600"></div>
+  </div>
+  <div class="dl-table-wrap">
+    <table class="grid">
+      <thead><tr>
+        <th>Device</th><th>Department</th><th>Location</th><th>Connection</th>
+        <th>Logging</th>
+        <th>Tags Live</th>
+      </tr></thead>
+      <tbody id="devLogRows">
+        <tr><td colspan="6" class="empty">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+    </main>
+  </div>
+</div>
+
+<div id="toasts"></div>
+<script>window.CURRENT_ROLE = "Admin";</script>
+<script>
+// Dark mode only
+document.documentElement.setAttribute('data-theme', 'light');
+// Load company branding into the sidebar
+(async()=>{
+  try{
+    const b=await fetch('/api/branding').then(r=>r.json());
+    if(b.name){ const e=document.getElementById('sbName'); if(e) e.textContent=b.name; document.title=b.name; }
+    if(b.subtitle!==undefined){ const e=document.getElementById('sbSub'); if(e) e.textContent=b.subtitle; }
+    if(b.logo){ const e=document.getElementById('sbLogo'); if(e) e.innerHTML='<img src="'+b.logo+'" style="width:100%;height:100%;object-fit:cover;border-radius:inherit">';
+      const f=document.getElementById('favicon'); if(f) f.setAttribute('href', b.logo); }
+    if(b.sidebarBg){
+      const s=document.querySelector('.sidebar');
+      if(s){
+        s.style.background=b.sidebarBg;
+        // Auto text-contrast: relative luminance of the picked hex decides
+        // whether the sidebar needs light text (dark background) or the
+        // normal dark text (light background) — so any color an admin
+        // picks stays readable, they never have to think about contrast.
+        const m=/^#([0-9a-f]{6})$/i.exec(b.sidebarBg);
+        if(m){
+          const n=parseInt(m[1],16), r=(n>>16)&255, g=(n>>8)&255, bl=n&255;
+          const lum=(0.2126*r+0.7152*g+0.0722*bl)/255;
+          s.classList.toggle('on-dark', lum<0.5);
+        }
+      }
+    }
+  }catch(e){}
+})();
+</script>
+
+<!-- Sidebar alarm badge — keeps the live ACTIVE count. Popup fault cards were
+     REMOVED: every meter / department / plant card already shows its own 🔔
+     count, so a second notification is not needed. -->
+<style>
+.alarm-badge{margin-left:auto;background:#ef4444;color:#fff;border-radius:999px;
+  font-size:.62rem;font-weight:800;padding:1px 6px;min-width:18px;text-align:center}
+
+/* Card alarm badge — the small 🔔 pill on meter / department / plant cards.
+   Shows ONLY while that card has at least one ACTIVE alarm, with the count
+   next to the bell so the fault is visible at a glance. */
+.alm-badge{display:inline-flex;align-items:center;gap:3px;flex:none;
+  background:#ef4444;color:#fff;border-radius:999px;font-size:.64rem;
+  font-weight:800;padding:2px 7px;line-height:1.1;text-decoration:none;
+  box-shadow:0 2px 6px rgba(239,68,68,.45);
+  animation:almPulse 1.6s ease-in-out infinite}
+.alm-badge .b{font-size:.7rem;line-height:1}
+@keyframes almPulse{0%,100%{box-shadow:0 2px 6px rgba(239,68,68,.45)}
+  50%{box-shadow:0 2px 12px rgba(239,68,68,.85)}}
+@media (prefers-reduced-motion:reduce){.alm-badge{animation:none}}
+</style>
+<script>
+/* Alarm indicator client — nav badge + the shared page button. No popups.
+   Since the button exists on 4 pages, ONE poll keeps every indicator in sync. */
+(function(){
+  const badge = document.getElementById('alarmBadge');     // sidebar (Alarms page)
+  const btn   = document.getElementById('alarmLiveBtn');   // shared page button
+  if (!badge && !btn) return;
+  async function poll(){
+    try{
+      // since_id=-1 → the API returns only active_count; no events are replayed
+      const r = await fetch('/api/alarms/events?since_id=-1');
+      if (r.status === 403 || !r.ok) return;
+      const d = await r.json();
+      const n = d.active_count || 0;
+      const txt = n > 99 ? '99+' : String(n);
+      if (badge){
+        badge.style.display = n > 0 ? '' : 'none';
+        badge.textContent = txt;
+      }
+      if (btn){
+        // 0 faults → green; any fault → red (pulse) with the count pill
+        btn.classList.toggle('alarms-on',  n > 0);
+        btn.classList.toggle('alarms-off', n === 0);
+        const c = document.getElementById('alarmLiveCount');
+        if (c){ c.style.display = n > 0 ? '' : 'none'; c.textContent = txt; }
+      }
+    }catch(e){}
+  }
+  poll();
+  setInterval(poll, 10000);
+})();
+</script>
+
+<script src="/static/js/app.js"></script>
+
+<script>
+let _globalActive=true, _globalInterval=60, _alarmMaster=false;
+// Only admins can change logging. Non-admins see a read-only view of their
+// assigned meters' logging status.
+const _logCanEdit = (typeof CURRENT_ROLE !== 'undefined' && CURRENT_ROLE === 'Admin');
+
+function _refreshAlarmBtn(){
+  const b=document.getElementById('alarmMasterBtn'); if(!b) return;
+  b.textContent = _alarmMaster ? '🔔 Alarms On' : '🔕 Alarms Off';
+  b.className   = _alarmMaster ? 'btn btn-amber px-4 py-2 text-sm' : 'btn btn-secondary px-4 py-2 text-sm';
+}
+
+async function toggleAlarmMaster(){
+  _alarmMaster = !_alarmMaster;
+  _refreshAlarmBtn();
+  await fetch('/api/settings',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({alarms_enabled:_alarmMaster?'1':'0'})
+  });
+  typeof toast!=='undefined'&&toast(_alarmMaster
+    ? 'Alarm function ENABLED — remember to give users Alarm Access in User Management'
+    : 'Alarm function DISABLED — no user will see any alarm','success');
+}
+
+(async()=>{
+  const s=await fetch('/api/settings').then(r=>r.json()).catch(()=>({logging_active:'1',log_interval_sec:'300'}));
+  _globalActive = String(s.logging_active)==='1' || s.logging_active===1 || s.logging_active===true;
+  _globalInterval = parseInt(s.log_interval_sec)||300;
+  _alarmMaster = String(s.alarms_enabled)==='1' || s.alarms_enabled===1 || s.alarms_enabled===true;
+  _refreshAlarmBtn();
+  if(_globalInterval<300) _globalInterval=300;
+  document.getElementById('interval').value = String(_globalInterval);
+  // Populate communication timing inputs (admin-only panel; skip if absent)
+  if(document.getElementById('tConnTO')){
+    const _ti={tConnTO:'comm_connect_timeout_s',tConnTries:'comm_connect_attempts',
+      tReqTO:'comm_request_timeout_ms',tReqTries:'comm_request_attempts',
+      tInterReq:'comm_inter_request_ms',tDemote:'comm_timeouts_to_demote',
+      tDemotePeriod:'comm_demotion_period_ms',tLanes:'comm_gateway_lanes',tMaxTags:'comm_max_tags_per_request'};
+    for(const [el,key] of Object.entries(_ti)){
+      const inp=document.getElementById(el);
+      if(inp && s[key]!==undefined) inp.value=s[key];
+    }
+    // Offline-park values are stored in seconds; show them in minutes.
+    const pMin=document.getElementById('tParkMin');
+    if(pMin && s.comm_offline_park_s!==undefined) pMin.value=Math.round(parseInt(s.comm_offline_park_s||'600')/60);
+    const rMin=document.getElementById('tRetryMin');
+    if(rMin && s.comm_offline_retry_s!==undefined) rMin.value=Math.round(parseInt(s.comm_offline_retry_s||'120')/60);
+    const oRet=document.getElementById('tOfflineRetries');
+    if(oRet && s.comm_offline_retries!==undefined) oRet.value=s.comm_offline_retries;
+    const sMin=document.getElementById('tSweepMin');
+    if(sMin && s.comm_sweep_interval_s!==undefined) sMin.value=Math.round(parseInt(s.comm_sweep_interval_s||'60')/60);
+  }
+  _refreshStatus();
+  await loadDevTable();
+})();
+
+async function saveTiming(){
+  const btn=document.getElementById('saveTimingBtn'), msg=document.getElementById('timingMsg');
+  const payload={
+    comm_connect_timeout_s: document.getElementById('tConnTO').value,
+    comm_connect_attempts:  document.getElementById('tConnTries').value,
+    comm_request_timeout_ms:document.getElementById('tReqTO').value,
+    comm_request_attempts:  document.getElementById('tReqTries').value,
+    comm_inter_request_ms:  document.getElementById('tInterReq').value,
+    comm_timeouts_to_demote:document.getElementById('tDemote').value,
+    comm_demotion_period_ms:document.getElementById('tDemotePeriod').value,
+    comm_gateway_lanes:document.getElementById('tLanes').value,
+    comm_max_tags_per_request:document.getElementById('tMaxTags').value,
+    comm_offline_park_s:String((parseInt(document.getElementById('tParkMin').value)||10)*60),
+    comm_offline_retry_s:String((parseInt(document.getElementById('tRetryMin').value)||2)*60),
+    comm_offline_retries:document.getElementById('tOfflineRetries').value,
+    comm_sweep_interval_s:String((()=>{const v=parseInt(document.getElementById('tSweepMin').value,10);
+      return (isNaN(v)?1:Math.max(0,v))*60;})()),
+  };
+  const orig=btn.textContent; btn.disabled=true; btn.textContent='Saving…';
+  try{
+    const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload)}).then(r=>r.json());
+    if(r.ok){ msg.style.color='#10b981'; msg.textContent='✓ Timing saved and applied — no restart needed.'; }
+    else { msg.style.color='#f87171'; msg.textContent='Save failed.'; }
+  }catch(e){ msg.style.color='#f87171'; msg.textContent='Save failed: '+e.message; }
+  btn.disabled=false; btn.textContent=orig;
+  setTimeout(()=>{ msg.textContent=''; }, 4000);
+}
+
+function _fmtInterval(sec){
+  sec=parseInt(sec)||300;
+  if(sec%3600===0) return (sec/3600)+' <span class="text-slate-400 text-sm">'+(sec===3600?'hour':'hours')+'</span>';
+  return (sec/60)+' <span class="text-slate-400 text-sm">min</span>';
+}
+
+function _refreshStatus(){
+  const btn = document.getElementById('activeBtn');
+  btn.textContent = _globalActive ? '• Active' : '• Paused';
+  btn.className   = _globalActive ? 'btn btn-amber px-4 py-2 text-sm' : 'btn btn-secondary px-4 py-2 text-sm';
+  document.getElementById('statusText').textContent  = _globalActive ? 'ACTIVE' : 'PAUSED';
+  document.getElementById('statusText').className    = _globalActive ? 'text-2xl font-bold font-mono text-emerald-400' : 'text-2xl font-bold font-mono text-slate-400';
+  document.getElementById('intervalText').innerHTML  = _fmtInterval(_globalInterval);
+}
+
+async function toggleActive(){
+  _globalActive = !_globalActive;
+  _refreshStatus();
+  // Save immediately to server — no separate Save button needed
+  await fetch('/api/settings',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({logging_active:_globalActive?'1':'0',log_interval_sec:String(_globalInterval)})
+  });
+  typeof toast!=='undefined'&&toast(_globalActive?'Logging ACTIVE — disk writes resumed':'Logging PAUSED — disk writes stopped','success');
+}
+
+async function saveGlobal(){
+  _globalInterval = parseInt(document.getElementById('interval').value)||300;
+  await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({logging_active:_globalActive?'1':'0',log_interval_sec:String(_globalInterval)})});
+  _refreshStatus();
+  typeof toast!=='undefined' && toast('Settings saved','success');
+}
+
+// Auto-save interval when changed
+document.getElementById('interval').addEventListener('change', async ()=>{
+  _globalInterval = parseInt(document.getElementById('interval').value)||300;
+  await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({logging_active:_globalActive?'1':'0',log_interval_sec:String(_globalInterval)})});
+  _refreshStatus();
+  typeof toast!=='undefined'&&toast('Interval saved: every '+(_globalInterval>=3600?(_globalInterval/3600+'h'):(_globalInterval/60+' min')),'success');
+});
+
+/* Per-device table + drop-down filters (plant → department → meter) */
+let _logFilt={plants:[],dept_map:{},meter_plant:{}};
+
+function _logPlantName(){
+  const ps=document.getElementById('dlPlant'); if(!ps||!ps.value) return '';
+  const p=(_logFilt.plants||[]).find(x=>String(x.id)===String(ps.value));
+  return p?p.name:'';
+}
+/* Does this meter pass the current plant / department / meter drop-downs? */
+function _logMatches(d){
+  const pn=_logPlantName();
+  if(pn && !String(_logFilt.meter_plant[String(d.id)]||'').split(',').map(s=>s.trim()).includes(pn)) return false;
+  const dn=(document.getElementById('dlDept')||{}).value||'';
+  if(dn && !String(d.department||'').split(',').map(s=>s.trim()).includes(dn)) return false;
+  const mn=(document.getElementById('dlMeter')||{}).value||'';
+  if(mn && String(d.id)!==mn) return false;
+  return true;
+}
+/* Rebuild the three drop-downs from the CURRENT meter list, keeping whatever
+   is still a valid choice (a plant pick narrows departments and meters). */
+function _syncLogFilterOptions(devs){
+  const keep=(el,v)=>{ if(el && v && [...el.options].some(o=>o.value===v)) el.value=v; else if(el) el.value=''; };
+  const ps=document.getElementById('dlPlant');
+  if(ps){
+    const prev=ps.value;
+    ps.innerHTML='<option value="">-- All plants --</option>'+
+      (_logFilt.plants||[]).map(p=>`<option value="${p.id}">${p.name}</option>`).join('');
+    keep(ps,prev);
+    // hide just the Plant box when the user has no plants at all
+    ps.parentElement.style.display=(_logFilt.plants||[]).length?'':'none';
+  }
+  const bar=document.getElementById('logFilters');
+  if(bar) bar.style.display='flex';
+  const pn=_logPlantName();
+  const byPlant = pn ? devs.filter(d=>String(_logFilt.meter_plant[String(d.id)]||'')
+                                        .split(',').map(s=>s.trim()).includes(pn)) : devs;
+  const dset=new Set();
+  byPlant.forEach(d=>String(d.department||'').split(',').forEach(x=>{ if(x.trim()) dset.add(x.trim()); }));
+  const ds=document.getElementById('dlDept');
+  if(ds){
+    const prev=ds.value;
+    ds.innerHTML='<option value="">-- All departments --</option>'+
+      [...dset].sort().map(n=>`<option value="${n}">${n}</option>`).join('');
+    keep(ds,prev);
+  }
+  const dn=(ds||{}).value||'';
+  const byDept = dn ? byPlant.filter(d=>String(d.department||'').split(',').map(s=>s.trim()).includes(dn)) : byPlant;
+  const ms=document.getElementById('dlMeter');
+  if(ms){
+    const prev=ms.value;
+    ms.innerHTML='<option value="">-- All meters --</option>'+
+      byDept.slice().sort((a,b)=>String(a.name).localeCompare(String(b.name)))
+        .map(d=>`<option value="${d.id}">${d.name}</option>`).join('');
+    keep(ms,prev);
+  }
+}
+function onLogFilterChange(){ loadDevTable(); }
+
+async function loadDevTable(){
+  const [devs, snap] = await Promise.all([
+    fetch('/api/devices').then(r=>r.json()).catch(()=>[]),
+    fetch('/api/live').then(r=>r.json()).catch(()=>({devices:[]}))
+  ]);
+  const snapMap = {};
+  (snap.devices||[]).forEach(d=>{ snapMap[d.id]=d; });
+
+  // filters come from the same access-scoped data as the table itself
+  try{ _logFilt=await fetch('/api/plants/filters').then(r=>r.json()); }catch(e){}
+  _syncLogFilterOptions(devs);
+  const shown=devs.filter(_logMatches);
+
+  const tb = document.getElementById('devLogRows');
+  const cnt=document.getElementById('dlCount');
+  if(cnt) cnt.textContent = shown.length!==devs.length ? `${shown.length} of ${devs.length} meters` : `${devs.length} meters`;
+  if(!devs.length){ tb.innerHTML='<tr><td colspan="6" class="empty">No devices configured.</td></tr>'; return; }
+  if(!shown.length){ tb.innerHTML='<tr><td colspan="6" class="empty">No meters match the selected plant / department / meter.</td></tr>'; return; }
+
+  tb.innerHTML = shown.map(d => {
+    const enabled = String(d.log_enabled||'0') === '1';
+    const online  = snapMap[d.id]?.online;
+    const tagCnt  = Object.keys(snapMap[d.id]?.tags||{}).length;
+    const btnAttrs = _logCanEdit
+      ? `onclick="toggleDevLog(${d.id},${enabled?0:1},this)" style="cursor:pointer"`
+      : `disabled style="cursor:default;opacity:.85"`;
+    return `<tr>
+      <td class="font-semibold text-white text-sm">${d.name||''}</td>
+      <td class="text-slate-300 text-xs">${d.department||'—'}</td>
+      <td class="text-slate-300 text-xs">${d.location||'—'}</td>
+      <td class="text-slate-400 text-xs font-mono">${d.host||'—'}</td>
+      <td style="text-align:center">
+        <button ${btnAttrs}
+                class="text-xs px-3 py-1 rounded font-bold transition-colors ${enabled?'bg-emerald-900 text-emerald-300 border border-emerald-700':'badge-neutral'}"
+                data-dev="${d.id}" data-state="${enabled?1:0}">
+          ${enabled?'Logging ON':'Logging OFF'}
+        </button>
+      </td>
+      <td style="text-align:center">
+        <span class="text-xs ${online?'text-emerald-400':'text-slate-500'}">
+          ${online?tagCnt+' tags':'Offline'}
+        </span>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+async function toggleDevLog(devId, newState, btn){
+  await fetch('/api/device/'+devId+'/logging',{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:newState})});
+  btn.textContent = newState?'Logging ON':'Logging OFF';
+  btn.className   = `text-xs px-3 py-1 rounded font-bold transition-colors ${newState?'bg-emerald-900 text-emerald-300 border border-emerald-700':'badge-neutral'}`;
+  btn.setAttribute('onclick',`toggleDevLog(${devId},${newState?0:1},this)`);
+  typeof toast!=='undefined' && toast(newState?'Logging enabled for device':'Logging paused','success');
+}
+
+async function enableAll(){
+  const btns=[...document.querySelectorAll('[data-dev]')];
+  for(const btn of btns) {
+    const id=parseInt(btn.getAttribute('data-dev'));
+    await fetch('/api/device/'+id+'/logging',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"enabled":1}'});
+  }
+  loadDevTable();
+  typeof toast!=='undefined' && toast('All devices logging enabled','success');
+}
+async function disableAll(){
+  const btns=[...document.querySelectorAll('[data-dev]')];
+  for(const btn of btns) {
+    const id=parseInt(btn.getAttribute('data-dev'));
+    await fetch('/api/device/'+id+'/logging',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"enabled":0}'});
+  }
+  loadDevTable();
+  typeof toast!=='undefined' && toast('All devices logging paused','info');
+}
+</script>
+
+
+<!-- (The "Dashboard is landscape only" popup + its rotate-detection script
+     used to live here. The dashboard now renders in portrait too, so there
+     is nothing to intercept — the nav link works like every other link.) -->
+</body>
+</html>
