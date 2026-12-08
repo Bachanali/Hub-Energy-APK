@@ -8,6 +8,7 @@ import android.util.Log;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -332,9 +333,10 @@ public final class LocalServer {
             try {
                 code = conn.getResponseCode();
             } catch (IOException e) {
-                // Server band / internet nahi: pages render rehte hain, sirf data nahi aata.
+                // Server offline: try cached GET response so historical data can still show.
+                if (serveCached(req, out)) return;
                 writeSimple(out, 503, "application/json; charset=utf-8",
-                        "{\"error\":\"server unreachable\"}".getBytes(StandardCharsets.UTF_8));
+                        "{\"error\":\"server unreachable\",\"offline\":true}".getBytes(StandardCharsets.UTF_8));
                 return;
             }
 
@@ -358,16 +360,23 @@ public final class LocalServer {
             out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
 
             InputStream body = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            byte[] bytes = null;
             if (body != null && !"HEAD".equals(req.method)) {
                 try (InputStream in = body) {
-                    copy(in, out);
+                    bytes = readAll(in);
+                    out.write(bytes);
                 }
             }
             out.flush();
+            // Cache successful GET API responses for offline historical view.
+            if (bytes != null && code >= 200 && code < 300 && "GET".equals(req.method)) {
+                saveCache(req, bytes);
+            }
         } catch (Exception e) {
+            if (serveCached(req, out)) return;
             try {
                 writeSimple(out, 503, "application/json; charset=utf-8",
-                        "{\"error\":\"server unreachable\"}".getBytes(StandardCharsets.UTF_8));
+                        "{\"error\":\"server unreachable\",\"offline\":true}".getBytes(StandardCharsets.UTF_8));
             } catch (IOException ignored) {
                 // client already gone
             }
@@ -431,6 +440,58 @@ public final class LocalServer {
             return rest.isEmpty() ? "/" : rest;
         }
         return location;
+    }
+
+    // ---------------------------------------------------------------- api cache (offline historical)
+
+    private File cacheFileFor(Request req) {
+        try {
+            String key = req.method + " " + req.path + "?" + (req.query == null ? "" : req.query);
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
+            byte[] d = md.digest(key.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < d.length; i++) sb.append(String.format("%02x", d[i]));
+            File dir = new File(context.getCacheDir(), "api_cache");
+            if (!dir.exists()) dir.mkdirs();
+            return new File(dir, sb.toString() + ".json");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void saveCache(Request req, byte[] bytes) {
+        if (!"GET".equals(req.method)) return;
+        // Don't cache huge responses (>2MB) to keep storage bounded.
+        if (bytes == null || bytes.length > 2 * 1024 * 1024) return;
+        // Only cache API-like paths.
+        if (req.path == null || (!req.path.startsWith("/api/") && !req.path.startsWith("/export") && !req.path.startsWith("/alarms"))) return;
+        try {
+            File f = cacheFileFor(req);
+            if (f == null) return;
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
+            try { fos.write(bytes); } finally { fos.close(); }
+        } catch (Exception ignored) {}
+    }
+
+    private boolean serveCached(Request req, OutputStream out) {
+        if (!"GET".equals(req.method)) return false;
+        try {
+            File f = cacheFileFor(req);
+            if (f == null || !f.exists() || f.length() == 0) return false;
+            byte[] bytes = readAll(new java.io.FileInputStream(f));
+            StringBuilder head = new StringBuilder();
+            head.append("HTTP/1.1 200 OK\r\n");
+            head.append("Content-Type: application/json; charset=utf-8\r\n");
+            head.append("Content-Length: ").append(bytes.length).append("\r\n");
+            head.append("X-Hub-Cache: offline\r\n");
+            head.append("Connection: close\r\n\r\n");
+            out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
+            out.write(bytes);
+            out.flush();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     // ---------------------------------------------------------------- http helpers

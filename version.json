@@ -1,6 +1,6 @@
 {
-  "versionCode": 38,
-  "versionName": "4.7",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=4.7",
-  "notes": "Offline banner + auto-detect server online/offline. Pages render offline; live data from API when online."
+  "versionCode": 39,
+  "versionName": "4.8",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=4.8",
+  "notes": "Offline historical cache: last API data served when server off; auto live when server on."
 }
