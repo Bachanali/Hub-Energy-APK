@@ -1,6 +1,6 @@
 {
-  "versionCode": 34,
-  "versionName": "4.3",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=4.3",
-  "notes": "Fix: cleartext allowed for loopback server (network_security_config). Pages now load."
+  "versionCode": 35,
+  "versionName": "4.4",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=4.4",
+  "notes": "Fix: login POST now proxied (was served as static page). Form submission works."
 }

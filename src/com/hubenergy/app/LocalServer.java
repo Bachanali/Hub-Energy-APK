@@ -138,8 +138,10 @@ public final class LocalServer {
                 return;
             }
 
+            // Page routes are served locally only for GET/HEAD; POST/PUT/DELETE (e.g. login)
+            // must be proxied to the real server so the form submission works.
             String page = PAGE_ROUTES.get(req.path);
-            if (page != null) {
+            if (page != null && ("GET".equals(req.method) || "HEAD".equals(req.method))) {
                 if (serveAsset(page, req, out)) return;
                 writeSimple(out, 404, "text/plain", "not found".getBytes(StandardCharsets.UTF_8));
                 return;
