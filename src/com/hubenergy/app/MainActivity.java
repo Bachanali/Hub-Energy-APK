@@ -426,7 +426,7 @@ public class MainActivity extends Activity {
 
         configureWebView();
         clearSessionOnLaunch();
-        clearWebDataAlways();
+        maybeClearWebData();
         attemptLoad();
         fadeSplash();
         handler.postDelayed(this::checkForUpdate, 1200L);   // silent background check
