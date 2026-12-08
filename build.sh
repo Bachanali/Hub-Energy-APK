@@ -32,8 +32,13 @@ echo "[2/6] Compiling resources..."
 aapt2 compile --dir res -o build/res.zip
 
 echo "[3/6] Linking manifest and resources..."
+ASSETS_FLAG=""
+if [ -d "assets" ]; then
+  ASSETS_FLAG="-A assets"
+fi
 aapt2 link -o build/base.apk -I "$JAR" \
   --manifest AndroidManifest.xml \
+  $ASSETS_FLAG \
   --java build/gen \
   --min-sdk-version 23 --target-sdk-version 34 \
   --auto-add-overlay build/res.zip

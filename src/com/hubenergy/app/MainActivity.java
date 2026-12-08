@@ -94,6 +94,7 @@ public class MainActivity extends Activity {
     private static final String KEY_COOKIES = "cookies";
     private static final String KEY_LAST_WEB_CLEAR = "last_web_clear";
     private static final long WEB_CLEAR_INTERVAL_MS = 30L * 24L * 60L * 60L * 1000L;
+    private static final String KEY_HAS_EVER_LOADED = "has_ever_loaded";
 
     private static final int MAX_AUTO_LOGIN = 3;
     private static final long AUTO_LOGIN_GAP_MS = 15000L;
@@ -355,6 +356,8 @@ public class MainActivity extends Activity {
     private boolean errorShown;
     private boolean pageLoaded;
     private boolean loadFailed;
+    private boolean cacheFallbackTried;
+    private boolean offlineFallbackMode;
     private long lastBackPress;
     private long lastAttemptAt = -AUTO_RETRY_GAP_MS;
     private int autoLoginAttempts;
@@ -494,6 +497,29 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
 
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (uri == null) return super.shouldInterceptRequest(view, request);
+                String host = uri.getHost();
+                if (host == null || !ALLOWED_HOST.equalsIgnoreCase(host)) {
+                    return super.shouldInterceptRequest(view, request);
+                }
+                String path = uri.getPath();
+                if (path == null) path = "/";
+                // Static assets (/static/...) local APK se do — server band ho tab bhi UI render ho.
+                if (path.startsWith("/static/")) {
+                    WebResourceResponse local = serveLocalAsset(path);
+                    if (local != null) return local;
+                }
+                // Offline fallback me API calls ko fail karo (server down = data nahi ayega),
+                // lekin cached HTML page render ho.
+                if (offlineFallbackMode && isApiPath(request, path)) {
+                    return emptyApiResponse();
+                }
+                return super.shouldInterceptRequest(view, request);
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (uri != null && isExportRequest(uri)) {
@@ -551,7 +577,23 @@ public class MainActivity extends Activity {
                 if (!request.isForMainFrame() && pageLoaded) return;
                 loadFailed = true;
                 handler.removeCallbacks(timeoutTask);
-                showError(getString(R.string.error_title), describeError(error.getErrorCode()));
+                if (request.isForMainFrame()) {
+                    // Server band/offline: agar pehle load ho chuka hai to cached page dikhao.
+                    // Pages render hon gi, sirf live data (API) nahi ayega.
+                    if (!cacheFallbackTried && prefs.getBoolean(KEY_HAS_EVER_LOADED, false)) {
+                        cacheFallbackTried = true;
+                        errorShown = false;
+                        loadFailed = false;
+                        showLoading();
+                        final String fallbackUrl = request.getUrl() != null ? request.getUrl().toString() : TARGET_URL;
+                        handler.post(() -> {
+                            webView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
+                            webView.loadUrl(fallbackUrl);
+                        });
+                        return;
+                    }
+                    showError(getString(R.string.error_title), describeError(error.getErrorCode()));
+                }
             }
 
             @Override
@@ -630,6 +672,71 @@ public class MainActivity extends Activity {
     }
 
     /** Kiosk rule: only this project's host may be opened, and only inside this WebView. */
+    /** Local APK assets se static file serve karo (sirf /static/*). */
+    private WebResourceResponse serveLocalAsset(String path) {
+        try {
+            String assetPath = "web" + path; // /static/... -> web/static/...
+            InputStream in = getAssets().open(assetPath);
+            String mime = guessMime(assetPath);
+            String encoding = mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json")
+                    || mime.contains("svg") || mime.contains("xml") ? "utf-8" : null;
+            java.util.Map<String, String> headers = new java.util.HashMap<String, String>();
+            headers.put("Cache-Control", "max-age=2592000");
+            headers.put("Access-Control-Allow-Origin", "*");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                return new WebResourceResponse(mime, encoding, 200, "OK", headers, in);
+            }
+            return new WebResourceResponse(mime, encoding, in);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String guessMime(String path) {
+        String lower = path.toLowerCase();
+        if (lower.endsWith(".css")) return "text/css";
+        if (lower.endsWith(".js")) return "application/javascript";
+        if (lower.endsWith(".html") || lower.endsWith(".htm")) return "text/html";
+        if (lower.endsWith(".json")) return "application/json";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".ico")) return "image/x-icon";
+        if (lower.endsWith(".woff2")) return "font/woff2";
+        if (lower.endsWith(".woff")) return "font/woff";
+        if (lower.endsWith(".ttf")) return "font/ttf";
+        if (lower.endsWith(".map")) return "application/json";
+        if (lower.endsWith(".webp")) return "image/webp";
+        return "application/octet-stream";
+    }
+
+    private static boolean isApiPath(WebResourceRequest request, String path) {
+        if (path == null) return false;
+        // Main frame navigation (HTML page) ko block mat karo — cache se render hone do.
+        if (request.isForMainFrame()) return false;
+        if (path.startsWith("/api/") || path.equals("/api")) return true;
+        // Login/logout POST (form/ajax) ko block karo, GET page ko nahi.
+        if (path.startsWith("/logout")) return true;
+        if (path.startsWith("/login")) {
+            String method = request.getMethod();
+            return method != null && !"GET".equalsIgnoreCase(method);
+        }
+        return false;
+    }
+
+    private WebResourceResponse emptyApiResponse() {
+        byte[] body = "{\"ok\":false,\"offline\":true}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.util.Map<String, String> headers = new java.util.HashMap<String, String>();
+        headers.put("Content-Type", "application/json");
+        headers.put("Cache-Control", "no-store");
+        headers.put("Access-Control-Allow-Origin", "*");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            return new WebResourceResponse("application/json", "utf-8", 503, "Service Unavailable",
+                    headers, new java.io.ByteArrayInputStream(body));
+        }
+        return new WebResourceResponse("application/json", "utf-8", new java.io.ByteArrayInputStream(body));
+    }
+
     /** Sirf yahi URL dashboard hai — baaki sab (browser error page bhi) native error ban jaye. */
     private static boolean isTargetUrl(String url) {
         if (url == null || url.startsWith("chrome-error:")) return false;
