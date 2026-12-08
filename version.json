@@ -1,6 +1,6 @@
 {
-  "versionCode": 35,
-  "versionName": "4.4",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=4.4",
-  "notes": "Fix: login POST now proxied (was served as static page). Form submission works."
+  "versionCode": 36,
+  "versionName": "4.5",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=4.5",
+  "notes": "Fix: pages proxied to server for correct per-user roles/permissions; static assets still local for speed."
 }
