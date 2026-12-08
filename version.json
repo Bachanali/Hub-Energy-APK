@@ -1,6 +1,6 @@
 {
-  "versionCode": 37,
-  "versionName": "4.6",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=4.6",
-  "notes": "Local loopback server: pages local fallback when server down, API proxied live. Correct roles when server up."
+  "versionCode": 38,
+  "versionName": "4.7",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=4.7",
+  "notes": "Offline banner + auto-detect server online/offline. Pages render offline; live data from API when online."
 }

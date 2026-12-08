@@ -144,6 +144,14 @@ public final class LocalServer {
                 return;
             }
 
+            // Local status endpoint for in-app banner.
+            if ("/__hub_status__".equals(req.path)) {
+                boolean up = isUpstreamReachable();
+                String body = up ? "{\"online\":true}" : "{\"online\":false}";
+                writeSimple(out, 200, "application/json; charset=utf-8", body.getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+
             // HTML pages: proxy to server first (correct role/permissions per user).
             // If server is down, fall back to local bundled page so UI still renders (data won't).
             String page = PAGE_ROUTES.get(req.path);
@@ -199,6 +207,22 @@ public final class LocalServer {
         if (p.endsWith(".woff")) return "font/woff";
         if (p.endsWith(".ttf")) return "font/ttf";
         return "application/octet-stream";
+    }
+
+    private boolean isUpstreamReachable() {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(UPSTREAM + "/login").openConnection();
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(4000);
+            conn.setRequestMethod("HEAD");
+            conn.getResponseCode();
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     // ---------------------------------------------------------------- proxy
