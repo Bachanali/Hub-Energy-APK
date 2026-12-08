@@ -1,6 +1,6 @@
 {
-  "versionCode": 33,
-  "versionName": "4.2",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=4.2",
-  "notes": "Switched to LocalServer pattern (like Hub Solar): pages served locally, data proxied. Much faster."
+  "versionCode": 34,
+  "versionName": "4.3",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=4.3",
+  "notes": "Fix: cleartext allowed for loopback server (network_security_config). Pages now load."
 }
