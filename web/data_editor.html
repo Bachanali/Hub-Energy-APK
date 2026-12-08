@@ -454,17 +454,6 @@
       
       
       
-      <a href="/tag_mapping"
-         class="" >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M20.6 13.4 13 21a2 2 0 0 1-2.8 0L3 13.8V4h9.8l7.8 7.6a2 2 0 0 1 0 1.8Z"/><path d="M7.5 7.5h0"/>
-        </svg>
-        <span class="label-text">Tag Mapping</span>
-        
-      </a>
-      
       
       
       <a href="/datalogging"
@@ -493,63 +482,19 @@
       
       
       
-      <a href="/alarms"
-         class="" id="alarmNavLink">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>
-        </svg>
-        <span class="label-text">Alarms</span>
-        <span id="alarmBadge" class="alarm-badge" style="display:none">0</span>
-      </a>
       
       
       
-      <a href="/connectivity"
-         class="" >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M22 7l-10 6L2 7"/>
-        </svg>
-        <span class="label-text">Connectivity</span>
-        
-      </a>
       
       
-      
-      <a href="/data_editor"
-         class="active" >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z"/>
-        </svg>
-        <span class="label-text">Data Editor</span>
-        
-      </a>
-      
-      
-      
-      <a href="/usermanagement"
-         class="" >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/>
-        </svg>
-        <span class="label-text">User Management</span>
-        
-      </a>
       
       
     </nav>
 
     <div class="side-foot">
       <div class="side-user">
-        <span class="pill badge-role">Admin</span>
-        <span class="muted text-sm label-text side-user-name">admin</span>
+        <span class="pill badge-role">Viewer</span>
+        <span class="muted text-sm label-text side-user-name">user</span>
         <a href="/logout" class="btn btn-sm btn-ghost" title="Sign out">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px">
@@ -578,35 +523,6 @@
   
   <div style="margin-left:auto;position:relative;z-index:2;flex:none">
     
-<!-- Shared alarm indicator for Dashboard / Plants / Departments / Devices.
-     GREEN when there is no active fault, RED + count when there is — clicking
-     it opens the Alarm Center. The live count is pushed by the badge poller in
-     base.html (one /api/alarms/events?since_id=-1 call per page). -->
-<style>
-.alarm-live-btn{display:inline-flex;align-items:center;gap:.5rem;
-  padding:.42rem .95rem;border-radius:999px;font-size:.8rem;font-weight:800;
-  text-decoration:none;white-space:nowrap;transition:background .2s,box-shadow .2s;
-  border:1px solid transparent;line-height:1.2}
-.alarm-live-btn.alarms-off{background:#047857;color:#ffffff;border-color:#047857}
-.alarm-live-btn.alarms-on{background:#dc2626;color:#ffffff;border-color:#dc2626;
-  animation:albPop 1.5s ease-in-out infinite}
-.alarm-live-btn .alb-icon{font-size:.9rem;line-height:1}
-.alarm-live-btn .alb-count{background:#ffffff;color:#dc2626;border-radius:999px;
-  padding:1px 7px;font-size:.72rem;font-weight:900;min-width:20px;text-align:center;
-  box-shadow:0 1px 3px rgba(0,0,0,.18)}
-@keyframes albPop{0%,100%{box-shadow:0 2px 8px rgba(220,38,38,.45);transform:none}
-  50%{box-shadow:0 3px 16px rgba(220,38,38,.85);transform:translateY(-1px)}}
-@media (prefers-reduced-motion:reduce){
-  .alarm-live-btn.alarms-on{animation:none;box-shadow:0 2px 8px rgba(220,38,38,.5)}
-}
-</style>
-<a id="alarmLiveBtn" href="/alarms" class="alarm-live-btn alarms-off"
-   title="Active alarm dekhein — Alarm Center kholein">
-  <span class="alb-icon">🔔</span>
-  <span class="alb-label">Alarms</span>
-  <span id="alarmLiveCount" class="alb-count" style="display:none">0</span>
-</a>
-
   </div>
 </header>
 
@@ -720,7 +636,7 @@
 </div>
 
 <div id="toasts"></div>
-<script>window.CURRENT_ROLE = "Admin";</script>
+<script>window.CURRENT_ROLE = "Viewer";</script>
 <script>
 // Dark mode only
 document.documentElement.setAttribute('data-theme', 'light');
@@ -749,59 +665,6 @@ document.documentElement.setAttribute('data-theme', 'light');
       }
     }
   }catch(e){}
-})();
-</script>
-
-<!-- Sidebar alarm badge — keeps the live ACTIVE count. Popup fault cards were
-     REMOVED: every meter / department / plant card already shows its own 🔔
-     count, so a second notification is not needed. -->
-<style>
-.alarm-badge{margin-left:auto;background:#ef4444;color:#fff;border-radius:999px;
-  font-size:.62rem;font-weight:800;padding:1px 6px;min-width:18px;text-align:center}
-
-/* Card alarm badge — the small 🔔 pill on meter / department / plant cards.
-   Shows ONLY while that card has at least one ACTIVE alarm, with the count
-   next to the bell so the fault is visible at a glance. */
-.alm-badge{display:inline-flex;align-items:center;gap:3px;flex:none;
-  background:#ef4444;color:#fff;border-radius:999px;font-size:.64rem;
-  font-weight:800;padding:2px 7px;line-height:1.1;text-decoration:none;
-  box-shadow:0 2px 6px rgba(239,68,68,.45);
-  animation:almPulse 1.6s ease-in-out infinite}
-.alm-badge .b{font-size:.7rem;line-height:1}
-@keyframes almPulse{0%,100%{box-shadow:0 2px 6px rgba(239,68,68,.45)}
-  50%{box-shadow:0 2px 12px rgba(239,68,68,.85)}}
-@media (prefers-reduced-motion:reduce){.alm-badge{animation:none}}
-</style>
-<script>
-/* Alarm indicator client — nav badge + the shared page button. No popups.
-   Since the button exists on 4 pages, ONE poll keeps every indicator in sync. */
-(function(){
-  const badge = document.getElementById('alarmBadge');     // sidebar (Alarms page)
-  const btn   = document.getElementById('alarmLiveBtn');   // shared page button
-  if (!badge && !btn) return;
-  async function poll(){
-    try{
-      // since_id=-1 → the API returns only active_count; no events are replayed
-      const r = await fetch('/api/alarms/events?since_id=-1');
-      if (r.status === 403 || !r.ok) return;
-      const d = await r.json();
-      const n = d.active_count || 0;
-      const txt = n > 99 ? '99+' : String(n);
-      if (badge){
-        badge.style.display = n > 0 ? '' : 'none';
-        badge.textContent = txt;
-      }
-      if (btn){
-        // 0 faults → green; any fault → red (pulse) with the count pill
-        btn.classList.toggle('alarms-on',  n > 0);
-        btn.classList.toggle('alarms-off', n === 0);
-        const c = document.getElementById('alarmLiveCount');
-        if (c){ c.style.display = n > 0 ? '' : 'none'; c.textContent = txt; }
-      }
-    }catch(e){}
-  }
-  poll();
-  setInterval(poll, 10000);
 })();
 </script>
 

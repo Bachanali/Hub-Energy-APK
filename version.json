@@ -1,6 +1,6 @@
 {
-  "versionCode": 36,
-  "versionName": "4.5",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=4.5",
-  "notes": "Fix: pages proxied to server for correct per-user roles/permissions; static assets still local for speed."
+  "versionCode": 37,
+  "versionName": "4.6",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=4.6",
+  "notes": "Local loopback server: pages local fallback when server down, API proxied live. Correct roles when server up."
 }

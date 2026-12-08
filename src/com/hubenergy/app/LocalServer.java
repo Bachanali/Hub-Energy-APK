@@ -138,12 +138,21 @@ public final class LocalServer {
                 return;
             }
 
-            // HTML pages are proxied to the server so role/permissions are rendered correctly.
-            // (Local static HTML would bake in a single role.) Static assets are served locally below.
-
             if ("/appicon".equals(req.path) || "/favicon.ico".equals(req.path)) {
                 if (serveAsset("appicon.png", req, out)) return;
                 writeSimple(out, 404, "text/plain", "not found".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+
+            // HTML pages: proxy to server first (correct role/permissions per user).
+            // If server is down, fall back to local bundled page so UI still renders (data won't).
+            String page = PAGE_ROUTES.get(req.path);
+            if (page != null && ("GET".equals(req.method) || "HEAD".equals(req.method))) {
+                boolean proxied = proxyWithFallback(req, out);
+                if (!proxied) {
+                    if (serveAsset(page, req, out)) return;
+                    writeSimple(out, 404, "text/plain", "not found".getBytes(StandardCharsets.UTF_8));
+                }
                 return;
             }
 
@@ -193,6 +202,74 @@ public final class LocalServer {
     }
 
     // ---------------------------------------------------------------- proxy
+
+    /** Proxy to server. Returns false if server unreachable (so caller can fall back). */
+    private boolean proxyWithFallback(Request req, OutputStream out) {
+        HttpURLConnection conn = null;
+        try {
+            String url = UPSTREAM + req.path + (req.query != null && !req.query.isEmpty()
+                    ? "?" + req.query : "");
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(15000);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestMethod(req.method);
+
+            for (Map.Entry<String, List<String>> header : req.headers.entrySet()) {
+                String name = header.getKey();
+                String lower = name.toLowerCase(Locale.US);
+                if (isSkippedRequestHeader(lower)) continue;
+                String value = String.join(
+                        "cookie".equals(lower) ? "; " : ", ", header.getValue());
+                if ("origin".equals(lower)) {
+                    value = UPSTREAM;
+                } else if ("referer".equals(lower) && value.startsWith("http")) {
+                    int slash = value.indexOf('/', value.indexOf("//") + 2);
+                    value = UPSTREAM + (slash >= 0 ? value.substring(slash) : "/");
+                }
+                conn.setRequestProperty(name, value);
+            }
+
+            int code;
+            try {
+                code = conn.getResponseCode();
+            } catch (IOException e) {
+                return false; // server unreachable -> caller will serve local fallback
+            }
+
+            StringBuilder head = new StringBuilder();
+            head.append("HTTP/1.1 ").append(code).append(' ').append(reason(code)).append("\r\n");
+            for (Map.Entry<String, List<String>> header : conn.getHeaderFields().entrySet()) {
+                String name = header.getKey();
+                if (name == null) continue;
+                String lower = name.toLowerCase(Locale.US);
+                if (isSkippedResponseHeader(lower)) continue;
+                for (String value : header.getValue()) {
+                    if ("set-cookie".equals(lower)) {
+                        value = sanitizeCookie(value);
+                    } else if ("location".equals(lower)) {
+                        value = rewriteLocation(value);
+                    }
+                    head.append(name).append(": ").append(value).append("\r\n");
+                }
+            }
+            head.append("Connection: close\r\n\r\n");
+            out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
+
+            InputStream body = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            if (body != null && !"HEAD".equals(req.method)) {
+                try (InputStream in = body) {
+                    copy(in, out);
+                }
+            }
+            out.flush();
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
 
     private void proxy(Request req, OutputStream out) {
         HttpURLConnection conn = null;

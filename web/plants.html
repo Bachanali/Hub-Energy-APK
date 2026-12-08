@@ -454,17 +454,6 @@
       
       
       
-      <a href="/tag_mapping"
-         class="" >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M20.6 13.4 13 21a2 2 0 0 1-2.8 0L3 13.8V4h9.8l7.8 7.6a2 2 0 0 1 0 1.8Z"/><path d="M7.5 7.5h0"/>
-        </svg>
-        <span class="label-text">Tag Mapping</span>
-        
-      </a>
-      
       
       
       <a href="/datalogging"
@@ -493,63 +482,19 @@
       
       
       
-      <a href="/alarms"
-         class="" id="alarmNavLink">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>
-        </svg>
-        <span class="label-text">Alarms</span>
-        <span id="alarmBadge" class="alarm-badge" style="display:none">0</span>
-      </a>
       
       
       
-      <a href="/connectivity"
-         class="" >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M22 7l-10 6L2 7"/>
-        </svg>
-        <span class="label-text">Connectivity</span>
-        
-      </a>
       
       
-      
-      <a href="/data_editor"
-         class="" >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z"/>
-        </svg>
-        <span class="label-text">Data Editor</span>
-        
-      </a>
-      
-      
-      
-      <a href="/usermanagement"
-         class="" >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/>
-        </svg>
-        <span class="label-text">User Management</span>
-        
-      </a>
       
       
     </nav>
 
     <div class="side-foot">
       <div class="side-user">
-        <span class="pill badge-role">Admin</span>
-        <span class="muted text-sm label-text side-user-name">admin</span>
+        <span class="pill badge-role">Viewer</span>
+        <span class="muted text-sm label-text side-user-name">user</span>
         <a href="/logout" class="btn btn-sm btn-ghost" title="Sign out">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px">
@@ -578,35 +523,6 @@
   
   <div style="margin-left:auto;position:relative;z-index:2;flex:none">
     
-<!-- Shared alarm indicator for Dashboard / Plants / Departments / Devices.
-     GREEN when there is no active fault, RED + count when there is — clicking
-     it opens the Alarm Center. The live count is pushed by the badge poller in
-     base.html (one /api/alarms/events?since_id=-1 call per page). -->
-<style>
-.alarm-live-btn{display:inline-flex;align-items:center;gap:.5rem;
-  padding:.42rem .95rem;border-radius:999px;font-size:.8rem;font-weight:800;
-  text-decoration:none;white-space:nowrap;transition:background .2s,box-shadow .2s;
-  border:1px solid transparent;line-height:1.2}
-.alarm-live-btn.alarms-off{background:#047857;color:#ffffff;border-color:#047857}
-.alarm-live-btn.alarms-on{background:#dc2626;color:#ffffff;border-color:#dc2626;
-  animation:albPop 1.5s ease-in-out infinite}
-.alarm-live-btn .alb-icon{font-size:.9rem;line-height:1}
-.alarm-live-btn .alb-count{background:#ffffff;color:#dc2626;border-radius:999px;
-  padding:1px 7px;font-size:.72rem;font-weight:900;min-width:20px;text-align:center;
-  box-shadow:0 1px 3px rgba(0,0,0,.18)}
-@keyframes albPop{0%,100%{box-shadow:0 2px 8px rgba(220,38,38,.45);transform:none}
-  50%{box-shadow:0 3px 16px rgba(220,38,38,.85);transform:translateY(-1px)}}
-@media (prefers-reduced-motion:reduce){
-  .alarm-live-btn.alarms-on{animation:none;box-shadow:0 2px 8px rgba(220,38,38,.5)}
-}
-</style>
-<a id="alarmLiveBtn" href="/alarms" class="alarm-live-btn alarms-off"
-   title="Active alarm dekhein — Alarm Center kholein">
-  <span class="alb-icon">🔔</span>
-  <span class="alb-label">Alarms</span>
-  <span id="alarmLiveCount" class="alb-count" style="display:none">0</span>
-</a>
-
   </div>
 </header>
 
@@ -614,150 +530,9 @@
 <div class="space-y-6">
   
 
-<style>
-  /* ---- SINGLE live-fault bar — compact, faults slide ---- */
-  .fault-bar{display:flex;align-items:center;gap:12px;padding:9px 14px;
-    background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--red);
-    border-radius:12px;box-shadow:0 1px 3px rgba(15,23,41,.06);overflow:hidden}
-  .fault-bar.clear{border-left-color:var(--emerald)}
-  .fb-icon{width:34px;height:34px;border-radius:9px;flex:none;display:grid;place-items:center;
-    font-size:16px;background:rgba(190,18,60,.12);color:var(--red)}
-  .fault-bar.clear .fb-icon{background:rgba(4,120,87,.12);color:var(--emerald)}
-  .fb-head{display:flex;align-items:center;gap:8px;flex:none}
-  .fb-title{font-size:.7rem;font-weight:800;letter-spacing:.12em;color:var(--txt-muted);
-    text-transform:uppercase;white-space:nowrap}
-  .fb-count{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 7px;
-    border-radius:999px;background:var(--red);color:#fff;font-size:.8rem;font-weight:800}
-  .fault-bar.clear .fb-count{background:var(--emerald)}
-  .fb-filters{display:flex;gap:5px;flex:none}
-  .fb-filter{display:inline-flex;align-items:center;gap:4px;padding:.24rem .6rem;border-radius:999px;
-    font-size:.66rem;font-weight:700;letter-spacing:.02em;cursor:pointer;transition:.15s;
-    background:var(--panel-2);border:1px solid var(--line);color:var(--txt-muted);
-    font-family:inherit;white-space:nowrap}
-  .fb-filter b{font-size:.68rem;font-weight:800}
-  .fb-filter:hover{border-color:var(--txt-muted);color:var(--txt)}
-  .fb-filter.active{background:#1f2937;color:#fff;border-color:#1f2937}
-  .fb-filter.crit.active{background:var(--red);border-color:var(--red);color:#fff}
-  .fb-filter.warn.active{background:var(--amber);border-color:var(--amber);color:#1f2937}
-  .fb-marquee{flex:1;min-width:0;overflow:hidden;position:relative;
-    -webkit-mask-image:linear-gradient(90deg,transparent,#000 3%,#000 97%,transparent);
-    mask-image:linear-gradient(90deg,transparent,#000 3%,#000 97%,transparent)}
-  .fb-track{display:flex;gap:8px;white-space:nowrap;width:max-content;will-change:transform}
-  .fb-track.scrolling{animation:fbScroll var(--fb-dur,18s) linear infinite}
-  .fb-marquee:hover .fb-track.scrolling{animation-play-state:paused}
-  @keyframes fbScroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
-  .fb-pill{display:inline-flex;align-items:center;gap:6px;padding:.3rem .7rem;border-radius:999px;
-    font-size:.74rem;font-weight:600;background:var(--panel-2);border:1px solid var(--line);
-    color:var(--txt-dim);flex:none}
-  .fb-pill b{color:var(--txt)}
-  .fb-open{flex:none;text-decoration:none;white-space:nowrap}
-  /* Inline SVG icon buttons: hidden on desktop, shown in phone portrait. */
-  .fb-ico{display:none;width:16px;height:16px;flex:none}
-  .fb-ico svg{width:100%;height:100%;display:block}
-  /* The live-fault slide carries live information the operator asked for —
-     keep it moving even when the OS "reduce motion" setting is on. */
-  @media (prefers-reduced-motion: reduce){
-    .fb-track.scrolling{animation-duration:var(--fb-dur,18s) !important;
-      animation-iteration-count:infinite !important}
-  }
-  /* ── Phone portrait: a compact "fault console". One tidy control row
-     (status + three icon filters + alarm shortcut) and a full-width
-     fault slide underneath. Text labels become tooltips; the icons and
-     count badges do the talking. ── */
-  @media (max-width:640px),
-         (max-width:1100px) and (orientation:portrait) and (pointer:coarse){
-    .fault-bar{flex-wrap:wrap;gap:8px;padding:10px 11px;border-radius:14px;
-      border-left-width:4px;background:linear-gradient(180deg,#ffffff,#f9fbfd);
-      box-shadow:0 4px 14px -10px rgba(15,23,41,.45)}
-    .fb-icon{width:32px;height:32px;flex-basis:32px;font-size:15px;border-radius:10px}
-    .fb-head{flex:1 1 auto;min-width:0;flex-wrap:nowrap;gap:7px}
-    .fb-title{font-size:.61rem;letter-spacing:.09em}
-    .fb-count{min-width:19px;height:19px;padding:0 5px;font-size:.7rem}
-    .fb-filters{flex:none;min-width:0;gap:6px;overflow:visible;margin-left:auto}
-
-    /* Text buttons → square icon buttons with a tiny count badge. */
-    .fb-ico{display:inline-flex}
-    .fb-label{display:none}
-    .fb-filter{position:relative;width:34px;height:34px;padding:0;flex:none;
-      justify-content:center;border-radius:10px;background:#f4f6fa;
-      border-color:#e2e8f0;color:#64748b}
-    .fb-filter b{position:absolute;top:-5px;right:-5px;min-width:15px;
-      height:15px;padding:0 3px;border-radius:999px;background:#475569;
-      color:#fff;font-size:.58rem;line-height:15px;text-align:center;
-      box-shadow:0 1px 3px rgba(15,23,41,.25)}
-    .fb-filter.crit.active b{background:var(--red)}
-    .fb-filter.warn.active b{background:var(--amber);color:#1f2937}
-    .fb-filter:focus-visible,.fb-open:focus-visible{
-      outline:2px solid var(--amber);outline-offset:2px}
-
-    /* Alarm shortcut: same visual language, tucked at the end of the row. */
-    .fb-open{order:2;flex:0 0 34px;width:34px;height:34px;padding:0;
-      margin-left:0;border-radius:10px;display:grid;place-items:center;
-      box-shadow:0 4px 9px -5px rgba(180,83,9,.7)}
-
-    /* Fault slide on its own line, with soft fade at both ends. */
-    .fb-marquee{order:3;flex:1 1 100%;width:100%;min-height:28px;
-      -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);
-      mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
-    .fb-pill{font-size:.68rem;padding:.28rem .6rem;border-radius:9px;background:#f8fafc}
-  }
-</style>
-<!-- ══════ LIVE-FAULT BAR (all current faults slide in here) ══════ -->
-<div class="fault-bar clear" id="faultBar">
-  <div class="fb-icon" id="fbIcon">✓</div>
-  <div class="fb-head">
-    <span class="fb-title">Live Faults</span>
-    <span class="fb-count" id="fbCount">0</span>
-    <span class="fb-filters">
-      <button type="button" class="fb-filter active" data-f="all"
-              title="All faults" aria-label="All faults" onclick="pfSetFilter('all')">
-        <span class="fb-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span>
-        <span class="fb-label">All Faults</span><b id="fbcAll">0</b>
-      </button>
-      <button type="button" class="fb-filter crit" data-f="critical"
-              title="Critical faults" aria-label="Critical faults" onclick="pfSetFilter('critical')">
-        <span class="fb-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17.5h0"/></svg></span>
-        <span class="fb-label">Critical Faults</span><b id="fbcCrit">0</b>
-      </button>
-      <button type="button" class="fb-filter warn" data-f="warning"
-              title="Warning faults" aria-label="Warning faults" onclick="pfSetFilter('warning')">
-        <span class="fb-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h0"/></svg></span>
-        <span class="fb-label">Warning Faults</span><b id="fbcWarn">0</b>
-      </button>
-    </span>
-  </div>
-  <div class="fb-marquee">
-    <div class="fb-track" id="fbTrack"><span class="muted text-sm">Loading…</span></div>
-  </div>
-  <a href="/alarms" class="btn btn-primary text-sm px-3 py-2 fb-open"
-     title="Open Alarm Center" aria-label="Open Alarm Center">
-    <span class="fb-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></span>
-    <span class="fb-label">Open Alarm Center →</span>
-  </a>
-</div>
-
 
   <div class="flex justify-end items-center gap-3 flex-wrap" id="plantToolbar">
     
-    <div class="flex items-center gap-1" title="Card width">
-      <span class="text-slate-400 text-xs">↔</span>
-      <input type="range" id="pcW" min="160" max="380" value="200" step="10"
-             oninput="setPlantCardSize()" class="accent-amber-500" style="width:80px">
-    </div>
-    <div class="flex items-center gap-1" title="Card height">
-      <span class="text-slate-400 text-xs">↕</span>
-      <input type="range" id="pcH" min="120" max="260" value="150" step="10"
-             oninput="setPlantCardSize()" class="accent-amber-500" style="width:80px">
-    </div>
-    <button onclick="togglePlantArrange()" id="plantArrangeBtn" class="btn btn-arrange text-sm px-3 py-2">⇅ Arrange Cards</button>
-    <button onclick="openPlantTheme()" class="btn btn-theme text-sm px-3 py-2">🎨 Card Theme</button>
-    
-    
-    <button onclick="openAddPlant()" class="btn-primary text-sm px-4 py-2">+ Add Plant</button>
     
   </div>
 
@@ -816,59 +591,6 @@ function setPlantCardSize(){
 
 <!-- Plant Card Theme Modal (Admin) -->
 
-<div id="plantThemeModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
-  <div class="panel rounded-xl p-5 w-full max-w-lg mx-4 max-h-[85vh] overflow-y-auto">
-    <h3 class="text-white font-bold text-lg mb-1">🎨 Plant Card Theme</h3>
-    <p class="text-slate-400 text-xs mb-4">Colours and text sizes for the plant tiles on this page. Saved for every user.</p>
-
-    <div class="text-xs text-slate-400 font-bold uppercase mb-2">Colors</div>
-    <div class="grid grid-cols-2 gap-3 mb-4">
-      <label class="flex items-center justify-between text-sm text-white">Background
-        <span class="flex items-center gap-2">
-          <span class="text-xs text-slate-400">auto<input type="checkbox" id="pth_bg_auto" class="ml-1 align-middle" onchange="document.getElementById('pth_bg').disabled=this.checked"></span>
-          <input type="color" id="pth_bg" class="h-8 w-14"></span></label>
-      <label class="flex items-center justify-between text-sm text-white">Plant name
-        <input type="color" id="pth_title" class="ml-2 h-8 w-14"></label>
-      <label class="flex items-center justify-between text-sm text-white">Power value
-        <span class="flex items-center gap-2">
-          <span class="text-xs text-slate-400">auto<input type="checkbox" id="pth_power_auto" class="ml-1 align-middle" onchange="document.getElementById('pth_power').disabled=this.checked"></span>
-          <input type="color" id="pth_power" class="h-8 w-14"></span></label>
-      <label class="flex items-center justify-between text-sm text-white">Description
-        <input type="color" id="pth_desc" class="ml-2 h-8 w-14"></label>
-      <label class="flex items-center justify-between text-sm text-white">Label text
-        <input type="color" id="pth_label" class="ml-2 h-8 w-14"></label>
-      <label class="flex items-center justify-between text-sm text-white">Online text
-        <input type="color" id="pth_online" class="ml-2 h-8 w-14"></label>
-      <label class="flex items-center justify-between text-sm text-white">Button background
-        <input type="color" id="pth_btnBg" class="ml-2 h-8 w-14"></label>
-      <label class="flex items-center justify-between text-sm text-white">Button text
-        <input type="color" id="pth_btnText" class="ml-2 h-8 w-14"></label>
-    </div>
-
-    <div class="text-xs text-slate-400 font-bold uppercase mb-2">Text size (px)</div>
-    <div class="grid grid-cols-3 gap-3 mb-4">
-      <label class="text-sm text-white">Title
-        <input type="number" id="pth_titleSize" min="10" max="28" class="form-input w-full mt-1"></label>
-      <label class="text-sm text-white">Value
-        <input type="number" id="pth_valueSize" min="14" max="56" class="form-input w-full mt-1"></label>
-      <label class="text-sm text-white">Label
-        <input type="number" id="pth_labelSize" min="8" max="18" class="form-input w-full mt-1"></label>
-    </div>
-    <div class="mb-4">
-      <label class="text-sm text-white">Corner radius (px)
-        <input type="number" id="pth_radius" min="0" max="30" class="form-input w-full mt-1"></label>
-    </div>
-
-    <div class="flex justify-between gap-3">
-      <button onclick="resetPlantTheme()" class="btn btn-ghost px-4 py-2 text-sm" style="color:#f87171">Reset to default</button>
-      <div class="flex gap-2">
-        <button onclick="document.getElementById('plantThemeModal').classList.add('hidden')" class="btn btn-ghost px-4 py-2 text-sm">Cancel</button>
-        <button onclick="savePlantTheme()" class="btn-primary px-4 py-2 text-sm">Apply &amp; Save</button>
-      </div>
-    </div>
-  </div>
-</div>
-
 
 <!-- Add/Edit Plant Modal -->
 <div id="plantModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
@@ -892,7 +614,7 @@ function setPlantCardSize(){
 </div>
 
 <div id="toasts"></div>
-<script>window.CURRENT_ROLE = "Admin";</script>
+<script>window.CURRENT_ROLE = "Viewer";</script>
 <script>
 // Dark mode only
 document.documentElement.setAttribute('data-theme', 'light');
@@ -924,66 +646,10 @@ document.documentElement.setAttribute('data-theme', 'light');
 })();
 </script>
 
-<!-- Sidebar alarm badge — keeps the live ACTIVE count. Popup fault cards were
-     REMOVED: every meter / department / plant card already shows its own 🔔
-     count, so a second notification is not needed. -->
-<style>
-.alarm-badge{margin-left:auto;background:#ef4444;color:#fff;border-radius:999px;
-  font-size:.62rem;font-weight:800;padding:1px 6px;min-width:18px;text-align:center}
-
-/* Card alarm badge — the small 🔔 pill on meter / department / plant cards.
-   Shows ONLY while that card has at least one ACTIVE alarm, with the count
-   next to the bell so the fault is visible at a glance. */
-.alm-badge{display:inline-flex;align-items:center;gap:3px;flex:none;
-  background:#ef4444;color:#fff;border-radius:999px;font-size:.64rem;
-  font-weight:800;padding:2px 7px;line-height:1.1;text-decoration:none;
-  box-shadow:0 2px 6px rgba(239,68,68,.45);
-  animation:almPulse 1.6s ease-in-out infinite}
-.alm-badge .b{font-size:.7rem;line-height:1}
-@keyframes almPulse{0%,100%{box-shadow:0 2px 6px rgba(239,68,68,.45)}
-  50%{box-shadow:0 2px 12px rgba(239,68,68,.85)}}
-@media (prefers-reduced-motion:reduce){.alm-badge{animation:none}}
-</style>
-<script>
-/* Alarm indicator client — nav badge + the shared page button. No popups.
-   Since the button exists on 4 pages, ONE poll keeps every indicator in sync. */
-(function(){
-  const badge = document.getElementById('alarmBadge');     // sidebar (Alarms page)
-  const btn   = document.getElementById('alarmLiveBtn');   // shared page button
-  if (!badge && !btn) return;
-  async function poll(){
-    try{
-      // since_id=-1 → the API returns only active_count; no events are replayed
-      const r = await fetch('/api/alarms/events?since_id=-1');
-      if (r.status === 403 || !r.ok) return;
-      const d = await r.json();
-      const n = d.active_count || 0;
-      const txt = n > 99 ? '99+' : String(n);
-      if (badge){
-        badge.style.display = n > 0 ? '' : 'none';
-        badge.textContent = txt;
-      }
-      if (btn){
-        // 0 faults → green; any fault → red (pulse) with the count pill
-        btn.classList.toggle('alarms-on',  n > 0);
-        btn.classList.toggle('alarms-off', n === 0);
-        const c = document.getElementById('alarmLiveCount');
-        if (c){ c.style.display = n > 0 ? '' : 'none'; c.textContent = txt; }
-      }
-    }catch(e){}
-  }
-  poll();
-  setInterval(poll, 10000);
-})();
-</script>
-
 <script src="/static/js/app.js"></script>
 
-<script>const _canEdit=true;</script>
+<script>const _canEdit=false;</script>
 <script src="/static/js/plants.js?v=1796725812"></script><script>initPlants();</script>
-
-<script src="/static/js/plant_faults.js?v=1796725812"></script>
-<script>initPlantFaults();</script>
 
 
 

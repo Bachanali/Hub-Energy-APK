@@ -164,7 +164,7 @@
     window.addEventListener('beforeunload', leave);
   })();
   </script>
-  <title>Sample Department — Hub Energy</title>
+  <title>Department — Hub Energy</title>
   <link rel="icon" id="favicon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%23f59e0b'/%3E%3Cpath%20d='M17.5%204%208%2018h6l-1.5%2010L24%2013h-6z'%20fill='%231a1206'/%3E%3C/svg%3E">
   <!-- Self-hosted: this app runs on plant networks with no internet access.
        CDN scripts/fonts (Tailwind Play CDN, Google Fonts, Chart.js) would
@@ -389,8 +389,8 @@
     </div>
 
     <div class="side-page label-text">
-      <div class="crumb"><a href="/departments" class="text-slate-400 hover:text-white">Departments</a> / Sample Department</div>
-      <h1>Sample Department</h1>
+      <div class="crumb"><a href="/departments" class="text-slate-400 hover:text-white">Departments</a> / Department</div>
+      <h1>Department</h1>
     </div>
 
     <div class="side-status">
@@ -454,17 +454,6 @@
       
       
       
-      <a href="/tag_mapping"
-         class="" >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M20.6 13.4 13 21a2 2 0 0 1-2.8 0L3 13.8V4h9.8l7.8 7.6a2 2 0 0 1 0 1.8Z"/><path d="M7.5 7.5h0"/>
-        </svg>
-        <span class="label-text">Tag Mapping</span>
-        
-      </a>
-      
       
       
       <a href="/datalogging"
@@ -493,63 +482,19 @@
       
       
       
-      <a href="/alarms"
-         class="" id="alarmNavLink">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>
-        </svg>
-        <span class="label-text">Alarms</span>
-        <span id="alarmBadge" class="alarm-badge" style="display:none">0</span>
-      </a>
       
       
       
-      <a href="/connectivity"
-         class="" >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M22 7l-10 6L2 7"/>
-        </svg>
-        <span class="label-text">Connectivity</span>
-        
-      </a>
       
       
-      
-      <a href="/data_editor"
-         class="" >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z"/>
-        </svg>
-        <span class="label-text">Data Editor</span>
-        
-      </a>
-      
-      
-      
-      <a href="/usermanagement"
-         class="" >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="width:16px;height:16px;flex-shrink:0">
-          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/>
-        </svg>
-        <span class="label-text">User Management</span>
-        
-      </a>
       
       
     </nav>
 
     <div class="side-foot">
       <div class="side-user">
-        <span class="pill badge-role">Admin</span>
-        <span class="muted text-sm label-text side-user-name">admin</span>
+        <span class="pill badge-role">Viewer</span>
+        <span class="muted text-sm label-text side-user-name">user</span>
         <a href="/logout" class="btn btn-sm btn-ghost" title="Sign out">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px">
@@ -578,35 +523,6 @@
   
   <div style="margin-left:auto;position:relative;z-index:2;flex:none">
     
-<!-- Shared alarm indicator for Dashboard / Plants / Departments / Devices.
-     GREEN when there is no active fault, RED + count when there is — clicking
-     it opens the Alarm Center. The live count is pushed by the badge poller in
-     base.html (one /api/alarms/events?since_id=-1 call per page). -->
-<style>
-.alarm-live-btn{display:inline-flex;align-items:center;gap:.5rem;
-  padding:.42rem .95rem;border-radius:999px;font-size:.8rem;font-weight:800;
-  text-decoration:none;white-space:nowrap;transition:background .2s,box-shadow .2s;
-  border:1px solid transparent;line-height:1.2}
-.alarm-live-btn.alarms-off{background:#047857;color:#ffffff;border-color:#047857}
-.alarm-live-btn.alarms-on{background:#dc2626;color:#ffffff;border-color:#dc2626;
-  animation:albPop 1.5s ease-in-out infinite}
-.alarm-live-btn .alb-icon{font-size:.9rem;line-height:1}
-.alarm-live-btn .alb-count{background:#ffffff;color:#dc2626;border-radius:999px;
-  padding:1px 7px;font-size:.72rem;font-weight:900;min-width:20px;text-align:center;
-  box-shadow:0 1px 3px rgba(0,0,0,.18)}
-@keyframes albPop{0%,100%{box-shadow:0 2px 8px rgba(220,38,38,.45);transform:none}
-  50%{box-shadow:0 3px 16px rgba(220,38,38,.85);transform:translateY(-1px)}}
-@media (prefers-reduced-motion:reduce){
-  .alarm-live-btn.alarms-on{animation:none;box-shadow:0 2px 8px rgba(220,38,38,.5)}
-}
-</style>
-<a id="alarmLiveBtn" href="/alarms" class="alarm-live-btn alarms-off"
-   title="Active alarm dekhein — Alarm Center kholein">
-  <span class="alb-icon">🔔</span>
-  <span class="alb-label">Alarms</span>
-  <span id="alarmLiveCount" class="alb-count" style="display:none">0</span>
-</a>
-
   </div>
 </header>
 
@@ -616,7 +532,7 @@
   <!-- Top bar: back to departments -->
   <div class="flex items-center gap-3 flex-wrap">
     <a href="/departments" class="btn btn-nav text-sm px-3 py-2">← Back</a>
-    <span class="text-slate-400 text-sm">Sample Department</span>
+    <span class="text-slate-400 text-sm">Department</span>
   </div>
 
   <!-- Dashboard summary panel -->
@@ -624,25 +540,7 @@
     <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
       <div class="flex items-center gap-2">
         <span class="text-amber-400 text-lg">⚡</span>
-        <span class="text-white font-bold">Sample Department — Live Overview</span>
-      </div>
-      
-      <div class="flex gap-2 items-center flex-wrap">
-        
-        <div class="flex items-center gap-1" title="Card width">
-          <span class="text-slate-400 text-xs">↔</span>
-          <input type="range" id="cardW" min="150" max="360" value="200" step="10"
-                 oninput="setCardSize()" class="accent-amber-500" style="width:70px">
-        </div>
-        <div class="flex items-center gap-1" title="Card height">
-          <span class="text-slate-400 text-xs">↕</span>
-          <input type="range" id="cardH" min="120" max="280" value="160" step="10"
-                 oninput="setCardSize()" class="accent-amber-500" style="width:70px">
-        </div>
-        <button onclick="toggleArrange()" id="arrangeBtn" class="btn btn-arrange text-sm px-3 py-2">⇅ Arrange Cards</button>
-        <button onclick="openThemeModal()" class="btn btn-theme text-sm px-3 py-2">🎨 Card Theme</button>
-        
-        <button onclick="openLinkModal()" class="btn btn-link text-sm px-3 py-2">🔗 Data Link</button>
+        <span class="text-white font-bold">Department — Live Overview</span>
       </div>
       
     </div>
@@ -745,7 +643,7 @@
 <!-- Data Link Modal -->
 <div id="linkModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
   <div class="panel rounded-xl p-5 w-full max-w-lg mx-4 max-h-[80vh] flex flex-col">
-    <h3 class="text-white font-bold text-lg mb-1">Data Link — Sample Department</h3>
+    <h3 class="text-white font-bold text-lg mb-1">Data Link — Department</h3>
     <p class="text-slate-400 text-xs mb-4">Select meters that contribute to this department's kW total.</p>
     <div id="linkDevList" class="flex-1 overflow-y-auto space-y-2 mb-4"></div>
     <div class="flex justify-end gap-3">
@@ -757,64 +655,13 @@
 
 <!-- Card Theme Modal (Admin) -->
 
-<div id="themeModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
-  <div class="panel rounded-xl p-5 w-full max-w-lg mx-4 max-h-[85vh] overflow-y-auto">
-    <h3 class="text-white font-bold text-lg mb-1">🎨 Card Theme</h3>
-    <p class="text-slate-400 text-xs mb-4">Set colors and text sizes for all meter cards. Saved for every user.</p>
-
-    <div class="text-xs text-slate-400 font-bold uppercase mb-2">Colors</div>
-    <div class="grid grid-cols-2 gap-3 mb-4">
-      <label class="flex items-center justify-between text-sm text-white">Background
-        <input type="color" id="th_bg" class="ml-2 h-8 w-14"></label>
-      <label class="flex items-center justify-between text-sm text-white">Box background
-        <input type="color" id="th_boxBg" class="ml-2 h-8 w-14"></label>
-      <label class="flex items-center justify-between text-sm text-white">Meter name
-        <input type="color" id="th_title" class="ml-2 h-8 w-14"></label>
-      <label class="flex items-center justify-between text-sm text-white">kW value
-        <input type="color" id="th_kw" class="ml-2 h-8 w-14"></label>
-      <label class="flex items-center justify-between text-sm text-white">kWh value
-        <input type="color" id="th_kwh" class="ml-2 h-8 w-14"></label>
-      <label class="flex items-center justify-between text-sm text-white">PF value
-        <input type="color" id="th_pf" class="ml-2 h-8 w-14"></label>
-      <label class="flex items-center justify-between text-sm text-white">Voltage
-        <input type="color" id="th_volt" class="ml-2 h-8 w-14"></label>
-      <label class="flex items-center justify-between text-sm text-white">Current
-        <input type="color" id="th_amp" class="ml-2 h-8 w-14"></label>
-      <label class="flex items-center justify-between text-sm text-white">Label text
-        <input type="color" id="th_label" class="ml-2 h-8 w-14"></label>
-    </div>
-
-    <div class="text-xs text-slate-400 font-bold uppercase mb-2">Text size (px)</div>
-    <div class="grid grid-cols-3 gap-3 mb-4">
-      <label class="text-sm text-white">Title
-        <input type="number" id="th_titleSize" min="9" max="28" class="inp w-full mt-1"></label>
-      <label class="text-sm text-white">Value
-        <input type="number" id="th_valueSize" min="10" max="40" class="inp w-full mt-1"></label>
-      <label class="text-sm text-white">Label
-        <input type="number" id="th_labelSize" min="7" max="18" class="inp w-full mt-1"></label>
-    </div>
-    <div class="mb-4">
-      <label class="text-sm text-white">Corner radius (px)
-        <input type="number" id="th_radius" min="0" max="30" class="inp w-full mt-1"></label>
-    </div>
-
-    <div class="flex justify-between gap-3">
-      <button onclick="resetTheme()" class="btn btn-ghost px-4 py-2 text-sm" style="color:#f87171">Reset to default</button>
-      <div class="flex gap-2">
-        <button onclick="document.getElementById('themeModal').classList.add('hidden')" class="btn btn-ghost px-4 py-2 text-sm">Cancel</button>
-        <button onclick="saveTheme()" class="btn btn-amber px-4 py-2 text-sm">Apply &amp; Save</button>
-      </div>
-    </div>
-  </div>
-</div>
-
 
     </main>
   </div>
 </div>
 
 <div id="toasts"></div>
-<script>window.CURRENT_ROLE = "Admin";</script>
+<script>window.CURRENT_ROLE = "Viewer";</script>
 <script>
 // Dark mode only
 document.documentElement.setAttribute('data-theme', 'light');
@@ -843,59 +690,6 @@ document.documentElement.setAttribute('data-theme', 'light');
       }
     }
   }catch(e){}
-})();
-</script>
-
-<!-- Sidebar alarm badge — keeps the live ACTIVE count. Popup fault cards were
-     REMOVED: every meter / department / plant card already shows its own 🔔
-     count, so a second notification is not needed. -->
-<style>
-.alarm-badge{margin-left:auto;background:#ef4444;color:#fff;border-radius:999px;
-  font-size:.62rem;font-weight:800;padding:1px 6px;min-width:18px;text-align:center}
-
-/* Card alarm badge — the small 🔔 pill on meter / department / plant cards.
-   Shows ONLY while that card has at least one ACTIVE alarm, with the count
-   next to the bell so the fault is visible at a glance. */
-.alm-badge{display:inline-flex;align-items:center;gap:3px;flex:none;
-  background:#ef4444;color:#fff;border-radius:999px;font-size:.64rem;
-  font-weight:800;padding:2px 7px;line-height:1.1;text-decoration:none;
-  box-shadow:0 2px 6px rgba(239,68,68,.45);
-  animation:almPulse 1.6s ease-in-out infinite}
-.alm-badge .b{font-size:.7rem;line-height:1}
-@keyframes almPulse{0%,100%{box-shadow:0 2px 6px rgba(239,68,68,.45)}
-  50%{box-shadow:0 2px 12px rgba(239,68,68,.85)}}
-@media (prefers-reduced-motion:reduce){.alm-badge{animation:none}}
-</style>
-<script>
-/* Alarm indicator client — nav badge + the shared page button. No popups.
-   Since the button exists on 4 pages, ONE poll keeps every indicator in sync. */
-(function(){
-  const badge = document.getElementById('alarmBadge');     // sidebar (Alarms page)
-  const btn   = document.getElementById('alarmLiveBtn');   // shared page button
-  if (!badge && !btn) return;
-  async function poll(){
-    try{
-      // since_id=-1 → the API returns only active_count; no events are replayed
-      const r = await fetch('/api/alarms/events?since_id=-1');
-      if (r.status === 403 || !r.ok) return;
-      const d = await r.json();
-      const n = d.active_count || 0;
-      const txt = n > 99 ? '99+' : String(n);
-      if (badge){
-        badge.style.display = n > 0 ? '' : 'none';
-        badge.textContent = txt;
-      }
-      if (btn){
-        // 0 faults → green; any fault → red (pulse) with the count pill
-        btn.classList.toggle('alarms-on',  n > 0);
-        btn.classList.toggle('alarms-off', n === 0);
-        const c = document.getElementById('alarmLiveCount');
-        if (c){ c.style.display = n > 0 ? '' : 'none'; c.textContent = txt; }
-      }
-    }catch(e){}
-  }
-  poll();
-  setInterval(poll, 10000);
 })();
 </script>
 
