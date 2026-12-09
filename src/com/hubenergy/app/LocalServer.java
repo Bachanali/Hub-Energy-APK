@@ -153,13 +153,14 @@ public final class LocalServer {
                 return;
             }
 
-            // HTML pages: proxy to server first (correct role/permissions per user).
-            // If server is down, fall back to local bundled page so UI still renders (data won't).
+            // HTML pages: serve local bundled page instantly (fast shell).
+            // API/live data is proxied separately so data fills in when server is available.
             String page = PAGE_ROUTES.get(req.path);
             if (page != null && ("GET".equals(req.method) || "HEAD".equals(req.method))) {
+                if (serveAsset(page, req, out)) return;
+                // fallback to server if local asset missing
                 boolean proxied = proxyWithFallback(req, out);
                 if (!proxied) {
-                    if (serveAsset(page, req, out)) return;
                     writeSimple(out, 404, "text/plain", "not found".getBytes(StandardCharsets.UTF_8));
                 }
                 return;

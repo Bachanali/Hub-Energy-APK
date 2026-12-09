@@ -1,6 +1,6 @@
 {
-  "versionCode": 40,
-  "versionName": "4.9",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=4.9",
-  "notes": "Speed: keep WebView cache (monthly clear), session-only clear on launch. Faster loads."
+  "versionCode": 41,
+  "versionName": "5.0",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.0",
+  "notes": "Instant local page shell render; API data fills live from server. Faster perceived load."
 }
