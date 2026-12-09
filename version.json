@@ -1,6 +1,6 @@
 {
-  "versionCode": 41,
-  "versionName": "5.0",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.0",
-  "notes": "Instant local page shell render; API data fills live from server. Faster perceived load."
+  "versionCode": 42,
+  "versionName": "5.1",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.1",
+  "notes": "Re-cloned repo (latest commit cb181b6), re-rendered all HTML pages from updated templates."
 }
