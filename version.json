@@ -1,6 +1,6 @@
 {
-  "versionCode": 42,
-  "versionName": "5.1",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.1",
-  "notes": "Re-cloned repo (latest commit cb181b6), re-rendered all HTML pages from updated templates."
+  "versionCode": 43,
+  "versionName": "5.2",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.2",
+  "notes": "Exact Hub Solar pattern: clean LocalServer (no status polling/cache), onDestroy stop, clearWebDataAlways, fixed update mirrors."
 }

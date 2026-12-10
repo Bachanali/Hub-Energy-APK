@@ -184,31 +184,3 @@ const ICON = {
   edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>',
 };
-
-// --- Hub Energy: live server status banner (local loopback) ---
-(function(){
-  function ensureBanner(){
-    var b=document.getElementById('hub-server-status');
-    if(b) return b;
-    b=document.createElement('div');
-    b.id='hub-server-status';
-    b.style.cssText='position:fixed;left:10px;bottom:10px;z-index:99999;padding:6px 10px;border-radius:999px;font:600 12px/1.2 sans-serif;color:#fff;background:#b45309;box-shadow:0 2px 8px rgba(0,0,0,.25);display:none';
-    b.textContent='Server offline';
-    if(document.body) document.body.appendChild(b);
-    else document.addEventListener('DOMContentLoaded', function(){ document.body.appendChild(b); });
-    return b;
-  }
-  async function check(){
-    try{
-      var r = await fetch('/__hub_status__', {cache:'no-store'});
-      var j = await r.json();
-      var b=ensureBanner();
-      if(j && j.online){ b.style.display='none'; }
-      else { b.style.display='block'; b.textContent='Server offline — live data unavailable (showing cached pages)'; b.style.background='#b45309'; }
-    }catch(e){
-      var b=ensureBanner(); b.style.display='block'; b.textContent='Server offline — live data unavailable'; b.style.background='#b45309';
-    }
-  }
-  check();
-  setInterval(check, 10000);
-})();

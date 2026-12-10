@@ -8,7 +8,6 @@ import android.util.Log;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -139,30 +138,16 @@ public final class LocalServer {
                 return;
             }
 
-            if ("/appicon".equals(req.path) || "/favicon.ico".equals(req.path)) {
-                if (serveAsset("appicon.png", req, out)) return;
+            String page = PAGE_ROUTES.get(req.path);
+            if (page != null) {
+                if (serveAsset(page, req, out)) return;
                 writeSimple(out, 404, "text/plain", "not found".getBytes(StandardCharsets.UTF_8));
                 return;
             }
 
-            // Local status endpoint for in-app banner.
-            if ("/__hub_status__".equals(req.path)) {
-                boolean up = isUpstreamReachable();
-                String body = up ? "{\"online\":true}" : "{\"online\":false}";
-                writeSimple(out, 200, "application/json; charset=utf-8", body.getBytes(StandardCharsets.UTF_8));
-                return;
-            }
-
-            // HTML pages: serve local bundled page instantly (fast shell).
-            // API/live data is proxied separately so data fills in when server is available.
-            String page = PAGE_ROUTES.get(req.path);
-            if (page != null && ("GET".equals(req.method) || "HEAD".equals(req.method))) {
-                if (serveAsset(page, req, out)) return;
-                // fallback to server if local asset missing
-                boolean proxied = proxyWithFallback(req, out);
-                if (!proxied) {
-                    writeSimple(out, 404, "text/plain", "not found".getBytes(StandardCharsets.UTF_8));
-                }
+            if ("/appicon".equals(req.path) || "/favicon.ico".equals(req.path)) {
+                if (serveAsset("appicon.png", req, out)) return;
+                writeSimple(out, 404, "text/plain", "not found".getBytes(StandardCharsets.UTF_8));
                 return;
             }
 
@@ -211,91 +196,7 @@ public final class LocalServer {
         return "application/octet-stream";
     }
 
-    private boolean isUpstreamReachable() {
-        HttpURLConnection conn = null;
-        try {
-            conn = (HttpURLConnection) new URL(UPSTREAM + "/login").openConnection();
-            conn.setConnectTimeout(4000);
-            conn.setReadTimeout(4000);
-            conn.setRequestMethod("HEAD");
-            conn.getResponseCode();
-            return true;
-        } catch (Exception e) {
-            return false;
-        } finally {
-            if (conn != null) conn.disconnect();
-        }
-    }
-
     // ---------------------------------------------------------------- proxy
-
-    /** Proxy to server. Returns false if server unreachable (so caller can fall back). */
-    private boolean proxyWithFallback(Request req, OutputStream out) {
-        HttpURLConnection conn = null;
-        try {
-            String url = UPSTREAM + req.path + (req.query != null && !req.query.isEmpty()
-                    ? "?" + req.query : "");
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(15000);
-            conn.setInstanceFollowRedirects(false);
-            conn.setRequestMethod(req.method);
-
-            for (Map.Entry<String, List<String>> header : req.headers.entrySet()) {
-                String name = header.getKey();
-                String lower = name.toLowerCase(Locale.US);
-                if (isSkippedRequestHeader(lower)) continue;
-                String value = String.join(
-                        "cookie".equals(lower) ? "; " : ", ", header.getValue());
-                if ("origin".equals(lower)) {
-                    value = UPSTREAM;
-                } else if ("referer".equals(lower) && value.startsWith("http")) {
-                    int slash = value.indexOf('/', value.indexOf("//") + 2);
-                    value = UPSTREAM + (slash >= 0 ? value.substring(slash) : "/");
-                }
-                conn.setRequestProperty(name, value);
-            }
-
-            int code;
-            try {
-                code = conn.getResponseCode();
-            } catch (IOException e) {
-                return false; // server unreachable -> caller will serve local fallback
-            }
-
-            StringBuilder head = new StringBuilder();
-            head.append("HTTP/1.1 ").append(code).append(' ').append(reason(code)).append("\r\n");
-            for (Map.Entry<String, List<String>> header : conn.getHeaderFields().entrySet()) {
-                String name = header.getKey();
-                if (name == null) continue;
-                String lower = name.toLowerCase(Locale.US);
-                if (isSkippedResponseHeader(lower)) continue;
-                for (String value : header.getValue()) {
-                    if ("set-cookie".equals(lower)) {
-                        value = sanitizeCookie(value);
-                    } else if ("location".equals(lower)) {
-                        value = rewriteLocation(value);
-                    }
-                    head.append(name).append(": ").append(value).append("\r\n");
-                }
-            }
-            head.append("Connection: close\r\n\r\n");
-            out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
-
-            InputStream body = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
-            if (body != null && !"HEAD".equals(req.method)) {
-                try (InputStream in = body) {
-                    copy(in, out);
-                }
-            }
-            out.flush();
-            return true;
-        } catch (Exception e) {
-            return false;
-        } finally {
-            if (conn != null) conn.disconnect();
-        }
-    }
 
     private void proxy(Request req, OutputStream out) {
         HttpURLConnection conn = null;
@@ -334,10 +235,9 @@ public final class LocalServer {
             try {
                 code = conn.getResponseCode();
             } catch (IOException e) {
-                // Server offline: try cached GET response so historical data can still show.
-                if (serveCached(req, out)) return;
+                // Server band / internet nahi: pages render rehte hain, sirf data nahi aata.
                 writeSimple(out, 503, "application/json; charset=utf-8",
-                        "{\"error\":\"server unreachable\",\"offline\":true}".getBytes(StandardCharsets.UTF_8));
+                        "{\"error\":\"server unreachable\"}".getBytes(StandardCharsets.UTF_8));
                 return;
             }
 
@@ -361,23 +261,16 @@ public final class LocalServer {
             out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
 
             InputStream body = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
-            byte[] bytes = null;
             if (body != null && !"HEAD".equals(req.method)) {
                 try (InputStream in = body) {
-                    bytes = readAll(in);
-                    out.write(bytes);
+                    copy(in, out);
                 }
             }
             out.flush();
-            // Cache successful GET API responses for offline historical view.
-            if (bytes != null && code >= 200 && code < 300 && "GET".equals(req.method)) {
-                saveCache(req, bytes);
-            }
         } catch (Exception e) {
-            if (serveCached(req, out)) return;
             try {
                 writeSimple(out, 503, "application/json; charset=utf-8",
-                        "{\"error\":\"server unreachable\",\"offline\":true}".getBytes(StandardCharsets.UTF_8));
+                        "{\"error\":\"server unreachable\"}".getBytes(StandardCharsets.UTF_8));
             } catch (IOException ignored) {
                 // client already gone
             }
@@ -441,58 +334,6 @@ public final class LocalServer {
             return rest.isEmpty() ? "/" : rest;
         }
         return location;
-    }
-
-    // ---------------------------------------------------------------- api cache (offline historical)
-
-    private File cacheFileFor(Request req) {
-        try {
-            String key = req.method + " " + req.path + "?" + (req.query == null ? "" : req.query);
-            java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
-            byte[] d = md.digest(key.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < d.length; i++) sb.append(String.format("%02x", d[i]));
-            File dir = new File(context.getCacheDir(), "api_cache");
-            if (!dir.exists()) dir.mkdirs();
-            return new File(dir, sb.toString() + ".json");
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private void saveCache(Request req, byte[] bytes) {
-        if (!"GET".equals(req.method)) return;
-        // Don't cache huge responses (>2MB) to keep storage bounded.
-        if (bytes == null || bytes.length > 2 * 1024 * 1024) return;
-        // Only cache API-like paths.
-        if (req.path == null || (!req.path.startsWith("/api/") && !req.path.startsWith("/export") && !req.path.startsWith("/alarms"))) return;
-        try {
-            File f = cacheFileFor(req);
-            if (f == null) return;
-            java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
-            try { fos.write(bytes); } finally { fos.close(); }
-        } catch (Exception ignored) {}
-    }
-
-    private boolean serveCached(Request req, OutputStream out) {
-        if (!"GET".equals(req.method)) return false;
-        try {
-            File f = cacheFileFor(req);
-            if (f == null || !f.exists() || f.length() == 0) return false;
-            byte[] bytes = readAll(new java.io.FileInputStream(f));
-            StringBuilder head = new StringBuilder();
-            head.append("HTTP/1.1 200 OK\r\n");
-            head.append("Content-Type: application/json; charset=utf-8\r\n");
-            head.append("Content-Length: ").append(bytes.length).append("\r\n");
-            head.append("X-Hub-Cache: offline\r\n");
-            head.append("Connection: close\r\n\r\n");
-            out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
-            out.write(bytes);
-            out.flush();
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     // ---------------------------------------------------------------- http helpers

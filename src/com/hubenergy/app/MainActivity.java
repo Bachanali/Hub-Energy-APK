@@ -426,7 +426,7 @@ public class MainActivity extends Activity {
 
         configureWebView();
         clearSessionOnLaunch();
-        maybeClearWebData();
+        clearWebDataAlways();
         attemptLoad();
         fadeSplash();
         handler.postDelayed(this::checkForUpdate, 1200L);   // silent background check
@@ -564,9 +564,7 @@ public class MainActivity extends Activity {
                 if (!request.isForMainFrame() && pageLoaded) return;
                 loadFailed = true;
                 handler.removeCallbacks(timeoutTask);
-                if (request.isForMainFrame()) {
-                    showError(getString(R.string.error_title), describeError(error.getErrorCode()));
-                }
+                showError(getString(R.string.error_title), describeError(error.getErrorCode()));
             }
 
             @Override
@@ -896,22 +894,6 @@ public class MainActivity extends Activity {
             cm.removeAllCookies(null);
             cm.flush();
         } catch (Exception ignored) { }
-    }
-
-    /** Cache/history/storage sirf 30 din me ek baar clear karo — warna preserve rakho. */
-    private void maybeClearWebData() {
-        try {
-            long last = prefs.getLong(KEY_LAST_WEB_CLEAR, 0L);
-            long now = System.currentTimeMillis();
-            if (last != 0L && now - last < WEB_CLEAR_INTERVAL_MS) return;
-            webView.clearCache(true);
-            webView.clearHistory();
-            webView.clearFormData();
-            android.webkit.WebStorage.getInstance().deleteAllData();
-            prefs.edit().putLong(KEY_LAST_WEB_CLEAR, now).apply();
-        } catch (Exception ignored) {
-            // best effort
-        }
     }
 
     private boolean isOnline() {
@@ -1450,6 +1432,10 @@ public class MainActivity extends Activity {
             }
         }
         updateDialog = null;
+        if (localServer != null) {
+            localServer.stop();
+            localServer = null;
+        }
         if (webView != null) {
             webView.destroy();
             webView = null;
