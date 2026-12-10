@@ -1,6 +1,6 @@
 {
-  "versionCode": 44,
-  "versionName": "5.3",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.3",
-  "notes": "Fix login: POST /login proxied to server while pages stay locally served (GET/HEAD)."
+  "versionCode": 45,
+  "versionName": "5.4",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.4",
+  "notes": "Update reliability: verify downloaded APK is newer (reject stale CDN cache), fresh sources first."
 }

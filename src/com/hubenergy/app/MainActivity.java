@@ -1161,10 +1161,12 @@ public class MainActivity extends Activity {
         updateStatusText.setText(getString(R.string.update_status_downloading, 0));
         new Thread(() -> {
             // Ek hi CDN block ho sakta hai (kuch mobile networks par) - isliye har mirror try karo.
+            // Fresh sources pehle; CDN (jsDelivr) aakhir me kyunki wo purani APK cache kar deta hai.
+            // Cache-bust query se fresh file force hoti hai.
             String[] mirrors = {
                     apkUrl,
-                    "https://cdn.jsdelivr.net/gh/Bachanali/Hub-Energy-APK@main/HubEnergy.apk",
-                    "https://github.com/Bachanali/Hub-Energy-APK/raw/main/HubEnergy.apk"
+                    "https://github.com/Bachanali/Hub-Energy-APK/raw/main/HubEnergy.apk?t=" + System.currentTimeMillis(),
+                    "https://cdn.jsdelivr.net/gh/Bachanali/Hub-Energy-APK@main/HubEnergy.apk?t=" + System.currentTimeMillis()
             };
             File dir = new File(getFilesDir(), "updates");
             if (!dir.exists() && !dir.mkdirs()) {
@@ -1201,6 +1203,16 @@ public class MainActivity extends Activity {
                         out.flush();
                     }
                     if (target.length() < 100000L) throw new IOException("short file");
+                    // Verify downloaded file is our app AND a newer version (CDN stale cache se bachav).
+                    android.content.pm.PackageInfo pi = getPackageManager()
+                            .getPackageArchiveInfo(target.getAbsolutePath(), 0);
+                    if (pi == null || !getPackageName().equals(pi.packageName)) {
+                        throw new IOException("wrong package");
+                    }
+                    long downloadedCode = pi.getLongVersionCode();
+                    if (downloadedCode <= Version.CODE) {
+                        throw new IOException("stale version " + downloadedCode);
+                    }
                     final Uri uri = Uri.parse("content://com.hubenergy.app.fileprovider/updates/" + target.getName());
                     runOnUiThread(() -> {
                         updateBar.setProgress(100);
