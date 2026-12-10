@@ -138,8 +138,9 @@ public final class LocalServer {
                 return;
             }
 
+            // Pages locally serve karo sirf GET/HEAD par. POST (login form) server par proxy karo.
             String page = PAGE_ROUTES.get(req.path);
-            if (page != null) {
+            if (page != null && ("GET".equals(req.method) || "HEAD".equals(req.method))) {
                 if (serveAsset(page, req, out)) return;
                 writeSimple(out, 404, "text/plain", "not found".getBytes(StandardCharsets.UTF_8));
                 return;

@@ -1,6 +1,6 @@
 {
-  "versionCode": 43,
-  "versionName": "5.2",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.2",
-  "notes": "Exact Hub Solar pattern: clean LocalServer (no status polling/cache), onDestroy stop, clearWebDataAlways, fixed update mirrors."
+  "versionCode": 44,
+  "versionName": "5.3",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.3",
+  "notes": "Fix login: POST /login proxied to server while pages stay locally served (GET/HEAD)."
 }
