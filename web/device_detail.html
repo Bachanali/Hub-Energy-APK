@@ -176,7 +176,7 @@
   <link rel="preload" href="/static/vendor/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/vendor/tailwind.min.css">
   <link rel="stylesheet" href="/static/vendor/fonts.css">
-  <link rel="stylesheet" href="/static/css/style.css?v=1796829943">
+  <link rel="stylesheet" href="/static/css/style.css?v=1797218196">
   
   
   
@@ -223,6 +223,9 @@
   function apply(){
     var on = touch() && portrait();
     document.documentElement.classList.toggle('phone-portrait', on);
+    // phone-landscape: touch device rotated sideways (phone landscape view)
+    var ls = touch() && !portrait();
+    document.documentElement.classList.toggle('phone-landscape', ls);
     var els = document.querySelectorAll(
       '.chart-tools input[type="datetime-local"], .chart-tools input[type="date"]');
     els.forEach(function(i){
@@ -534,6 +537,26 @@
   .dev-top-row{display:grid;gap:16px;grid-template-columns:minmax(0,1.6fr) minmax(330px,1fr);align-items:stretch}
   .dev-top-row > :only-child{grid-column:1 / -1}
   @media (max-width:1250px){.dev-top-row{grid-template-columns:1fr}}
+  /* Phone LANDSCAPE me meter box chhota + Active Alarms right side par:
+     (neeche hone se page bohat lamba ho jata tha). Sirf phone-landscape
+     class hone par chalta hai — desktop par as-is. */
+  html.phone-landscape .dev-top-row{grid-template-columns:minmax(0,1fr) minmax(300px,380px)}
+  html.phone-landscape .meter-device .meter-visual{max-width:380px;margin:0 auto}
+  /* Barabar height: dono cards ek hi line par same height.
+     Card ka andar ka content stretch hota hai, card khud nahi. */
+  html.phone-landscape .dev-top-row{align-items:stretch}
+  html.phone-landscape .dev-top-row > .panel{
+    height:100%;display:flex;flex-direction:column;
+    border-radius:14px;margin:0;overflow:hidden;padding:14px !important}
+  /* Left card (Live Dashboard): heading fixed, meter+gauges flexible+scroll */
+  html.phone-landscape .dev-top-row > .panel:first-child > .flex{flex:none}
+  html.phone-landscape .dev-top-row > .panel:first-child > .meter-device{
+    flex:1 1 auto;min-height:0;overflow:auto}
+  /* Right card (Alarms): header fixed, table flexible+scroll */
+  html.phone-landscape #devAlarmPanel{display:flex;flex-direction:column;padding:14px}
+  html.phone-landscape #devAlarmPanel > div:first-child{flex:none}
+  html.phone-landscape #devAlarmPanel .alm-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow:auto}
+  html.phone-landscape #devAlarmPanel > div:last-child{flex:none}
 
   /* Alarm card — never grows with history rows; the table scrolls inside
      a fixed-height area and the header stays pinned while scrolling. */
@@ -691,8 +714,8 @@ document.documentElement.setAttribute('data-theme', 'light');
 
 <script src="/static/js/app.js"></script>
 
-<script src="/static/vendor/chart.umd.js?v=1796829943"></script>
-<script src="/static/js/device_detail.js?v=1796829943"></script>
+<script src="/static/vendor/chart.umd.js?v=1797218196"></script>
+<script src="/static/js/device_detail.js?v=1797218196"></script>
 <script>initDeviceDetail();</script>
 
 

@@ -176,7 +176,7 @@
   <link rel="preload" href="/static/vendor/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/vendor/tailwind.min.css">
   <link rel="stylesheet" href="/static/vendor/fonts.css">
-  <link rel="stylesheet" href="/static/css/style.css?v=1796829943">
+  <link rel="stylesheet" href="/static/css/style.css?v=1797218196">
   
   
   
@@ -223,6 +223,9 @@
   function apply(){
     var on = touch() && portrait();
     document.documentElement.classList.toggle('phone-portrait', on);
+    // phone-landscape: touch device rotated sideways (phone landscape view)
+    var ls = touch() && !portrait();
+    document.documentElement.classList.toggle('phone-landscape', ls);
     var els = document.querySelectorAll(
       '.chart-tools input[type="datetime-local"], .chart-tools input[type="date"]');
     els.forEach(function(i){
@@ -649,7 +652,7 @@ document.documentElement.setAttribute('data-theme', 'light');
 <script src="/static/js/app.js"></script>
 
 <script>const _canEdit=false;</script>
-<script src="/static/js/plants.js?v=1796829943"></script><script>initPlants();</script>
+<script src="/static/js/plants.js?v=1797218196"></script><script>initPlants();</script>
 
 
 

@@ -1,6 +1,6 @@
 {
-  "versionCode": 45,
-  "versionName": "5.4",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.4",
-  "notes": "Update reliability: verify downloaded APK is newer (reject stale CDN cache), fresh sources first."
+  "versionCode": 46,
+  "versionName": "5.5",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.5",
+  "notes": "Re-cloned repo (50618cf) and re-rendered all pages from updated templates (fault bar, device-detail landscape, user mgmt)."
 }

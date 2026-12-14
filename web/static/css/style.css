@@ -765,7 +765,7 @@ select.inp:hover{
 /* SLD interactive: energized glow (steady) */
 .sld-energized{box-shadow:0 0 0 1px rgba(4,120,87,.55),0 0 10px rgba(4,120,87,.35)!important}
 
-.dept-tile .dt-power{text-align:left;margin:12px 0 4px}
+.dept-tile .dt-power{text-align:center;margin:12px 0 4px}
 .dept-tile .dt-power .v{font-family:'JetBrains Mono',monospace;font-weight:800;
   font-size:30px;line-height:1;color:var(--tile-accent,#b45309)}
 .dept-tile .dt-power .u{font-size:11px;color:#64748b;font-weight:600;
@@ -841,7 +841,10 @@ select.inp:hover{
 /* ================================================================
    Device detail: professional "physical meter" panel + gauge grid
    ================================================================ */
-.meter-device{display:grid;gap:16px;grid-template-columns:minmax(240px,300px) 1fr;align-items:stretch}
+.meter-device{display:grid;gap:16px;grid-template-columns:1fr;align-items:stretch}
+/* Meter box ab har view me gauges ke UPPER rakha jata hai (portrait me pehle
+   se aisa tha; landscape/desktop me side-by-side tha jis se panel bohat lamba
+   ho jata tha). */
 @media (max-width:860px){.meter-device{grid-template-columns:1fr}}
 
 /* ---- the meter itself: plastic bezel + dark LCD (a physical panel
