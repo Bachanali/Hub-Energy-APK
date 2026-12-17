@@ -1,6 +1,6 @@
 {
-  "versionCode": 46,
-  "versionName": "5.5",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.5",
-  "notes": "Re-cloned repo (50618cf) and re-rendered all pages from updated templates (fault bar, device-detail landscape, user mgmt)."
+  "versionCode": 47,
+  "versionName": "5.6",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.6",
+  "notes": "Fresh clone from GitHub HEAD 16c4186; all 15 HTML pages re-rendered and verified (no Jinja leftovers)."
 }
