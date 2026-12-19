@@ -1,6 +1,6 @@
 {
-  "versionCode": 47,
-  "versionName": "5.6",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.6",
-  "notes": "Fresh clone from GitHub HEAD 16c4186; all 15 HTML pages re-rendered and verified (no Jinja leftovers)."
+  "versionCode": 48,
+  "versionName": "5.7",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/Hub-Energy-APK/main/HubEnergy.apk?v=5.7",
+  "notes": "Allow screenshots and mobile functions: removed FLAG_SECURE and immersive fullscreen, system bars visible."
 }
