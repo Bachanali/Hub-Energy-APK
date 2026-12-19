@@ -564,13 +564,21 @@ function applyFit(){
   // Scale to fit both dimensions; never upscale past 1 so it doesn't look huge.
   let scale=Math.min(availW/contentW, availH/contentH, 1);
   if(!isFinite(scale) || scale<=0) scale=1;   // guard against bad measurements
-  cv.style.overflow='hidden';
+  // Phone portrait: cards/text ko bohat chhota na karo. Ek readable minimum
+  // scale rakho; agar us se diagram fit nahi hota to scroll allow karo
+  // (auto-shrink ki jagah readable + scroll). Desktop/landscape unchanged.
+  const pp = document.documentElement.classList.contains('phone-portrait');
+  if(pp){
+    const MIN_PP_SCALE = 0.55;
+    if(scale < MIN_PP_SCALE) scale = MIN_PP_SCALE;
+  }
+  const fits = (contentW*scale <= availW+1) && (contentH*scale <= availH+1);
+  cv.style.overflow = (pp && !fits) ? 'auto' : 'hidden';
   inner.style.transformOrigin='0 0';
   // In phone portrait centre the scaled diagram so the empty space is even
   // (top was flush, bottom looked blank). Desktop/landscape keep top-left.
-  const pp = document.documentElement.classList.contains('phone-portrait');
-  const offX = pp ? Math.max(0, (availW - contentW*scale) / 2) : 0;
-  const offY = pp ? Math.max(0, (availH - contentH*scale) / 2) : 0;
+  const offX = (pp && !fits) ? 0 : (pp ? Math.max(0, (availW - contentW*scale) / 2) : 0);
+  const offY = (pp && !fits) ? 0 : (pp ? Math.max(0, (availH - contentH*scale) / 2) : 0);
   inner.style.transform = `translate(${offX}px,${offY}px) scale(${scale})`;
   const lbl=document.getElementById('sldZoomLbl');
   if(lbl) lbl.textContent='Fit '+Math.round(scale*100)+'%';
@@ -625,6 +633,18 @@ function _applyNodeStyle(el, node){
   if(node.fontSize){     if(vals.length) vals.forEach(x => x.style.fontSize = node.fontSize + 'px');
                          else s.fontSize = node.fontSize + 'px'; }
   if(node.labelColor)    el.querySelectorAll('.sld-lbl').forEach(x => x.style.color = node.labelColor);
+}
+
+/* Absolute position CSS for value/unit overlays (pos: top/bottom/left/right). */
+function _sldPosCss(pos, dx, dy){
+  dx=Number(dx||0); dy=Number(dy||0);
+  let st='position:absolute;white-space:nowrap;pointer-events:none;';
+  if(pos==='top')        st+=`left:calc(50% + ${dx}px);bottom:calc(100% + ${2-dy}px);transform:translateX(-50%);`;
+  else if(pos==='left')  st+=`right:calc(100% + ${4-dx}px);top:calc(50% + ${dy}px);transform:translateY(-50%);`;
+  else if(pos==='right') st+=`left:calc(100% + ${4+dx}px);top:calc(50% + ${dy}px);transform:translateY(-50%);`;
+  else if(pos==='below') st+=`left:calc(50% + ${dx}px);top:calc(100% + ${2+dy}px);transform:translateX(-50%);`;
+  else                   st+=`left:calc(50% + ${dx}px);top:calc(100% + ${2+dy}px);transform:translateX(-50%);`;
+  return st;
 }
 
 function renderNode(node){
@@ -684,14 +704,23 @@ function renderNode(node){
   if(node.type==='source'){
     const dev=_devices.find(d=>String(d.id)===String(node.device_id));
     const nm=node.title||(dev?dev.name:'Source');
+    const _cbw = (node.cardBw!=null && node.cardBw!=='') ? Number(node.cardBw) : 0;
+    // Fixed width: value/title badalne se node ka size na badle (ellipsis).
+    const _cw = (node.cardW!=null && node.cardW!=='') ? Number(node.cardW) : 96;
+    const bgS = `position:relative;width:${_cw}px;overflow:hidden;` + (node.bg ? `background:${node.bg};` : '')
+              + `border-radius:${node.cardRadius!=null?Number(node.cardRadius):10}px;padding:6px;box-sizing:border-box;`
+              + (_cbw>0 ? `border:${_cbw}px solid ${node.cardBorder||'#cbd5e1'};` : '');
+    const _ell = 'max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
     return `
-      <div style="text-align:center;${sc}">
-        <div style="width:48px;height:48px;border:2px solid ${node.color||'#1d4ed8'};border-radius:50%;margin:0 auto;display:flex;align-items:center;justify-content:center;background:#f8fafc">
-          <span style="font-size:20px">${node.icon||'⚡'}</span>
+      <div style="text-align:center;${bgS}${sc}">
+        <div style="width:${node.iconBox||48}px;height:${node.iconBox||48}px;border:${node.bw!=null?node.bw:2}px solid ${node.color||'#1d4ed8'};border-radius:50%;margin:0 auto;display:flex;align-items:center;justify-content:center;background:${node.iconBg||'#f8fafc'}">
+          <span style="font-size:${node.iconSize||20}px;color:${node.iconColor||'inherit'}">${node.icon||'⚡'}</span>
         </div>
-        <div style="color:#0f1729;font-size:10px;font-weight:600;margin-top:3px">${nm}</div>
-        <div class="sld-val" data-dev="${node.device_id||''}" data-field="${node.field||'kW'}"
-             style="color:#b45309;font-family:monospace;font-size:13px;font-weight:700">--</div>
+        <div style="color:${node.titleColor||'#0f1729'};font-size:${node.titleSize||10}px;font-weight:${node.titleBold===false?400:600};margin-top:3px;${_ell}" title="${nm}">${nm}</div>
+        <div class="sld-val" data-dev="${node.device_id||''}" data-devs="${(node.device_ids||[]).join(',')}" data-field="${node.field||'kW'}" data-unit="${(node.unitPos&&node.unitPos!=='inline')?'':_sldUnit(node.field||'kW')}" data-decimals="${node.valDecimals ?? 'auto'}"
+             style="color:${node.valColor||'#b45309'};font-family:monospace;font-size:${node.valSize||13}px;font-weight:700;${_ell}">--</div>
+        ${(node.field && node.unitPos && node.unitPos!=='inline')
+          ? `<span class="sld-unit" style="color:${node.unitColor||node.valColor||'#b45309'};font-family:monospace;font-size:${Number(node.unitSize||10)}px;font-weight:600;z-index:2;${_sldPosCss(node.unitPos, node.unitDx, node.unitDy)}">${_sldUnit(node.field)}</span>` : ''}
       </div>`;
   }
   if(node.type==='summary'){
@@ -725,12 +754,26 @@ function renderNode(node){
       </div>`;
   }
   if(node.type==='formula'){
+    // Departments Detail page ke stat-cell jaisa professional KPI:
+    // left accent bar + bara mono value + chhota uppercase label (sab centered).
+    const acc = node.accent || node.color || '#f59e0b';
+    const w = node.w ? `width:${parseInt(node.w)}px;` : 'min-width:170px;';
+    const h = node.h ? `min-height:${parseInt(node.h)}px;` : '';
+    // Accent line sirf un cards par jo explicitly chahte hain (top KPI);
+    // neeche wale value cards plain hain.
+    const accentBar = node.accent
+      ? `<div style="position:absolute;left:0;top:0;bottom:0;width:3px;background:${acc}"></div>`
+      : '';
     return `
-      <div style="min-width:130px;background:${node.color||'#f8fafc'};border:1px solid #cbd5e1;border-radius:6px;padding:8px 14px;text-align:center;${sc}">
-        <div class="sld-lbl" style="color:#64748b;font-size:10px;font-weight:600;text-transform:uppercase">${node.label||'Formula'}</div>
-        <div class="sld-formula" data-expr="${encodeURIComponent(node.expr||'')}" data-dec="${node.decimals||1}"
-             style="color:${node.valColor||'#b45309'};font-family:monospace;font-size:${node.vsize||22}px;font-weight:700;margin-top:1px">--</div>
-        <div style="color:#64748b;font-size:9px">${node.unit||''}</div>
+      <div style="position:relative;${w}${h}background:linear-gradient(160deg,#ffffff,#f8fafc);
+                  border:1px solid #dde3ec;border-radius:12px;padding:14px 18px;
+                  overflow:hidden;text-align:center;box-sizing:border-box;${sc}">
+        ${accentBar}
+        <div class="sld-formula" data-expr="${encodeURIComponent(node.expr||'')}" data-dec="${node.decimals ?? 1}"
+             style="color:${acc};font-family:'JetBrains Mono',monospace;font-size:${node.vsize||22}px;
+                    font-weight:800;line-height:1;white-space:nowrap">--</div>
+        <div class="sld-lbl" style="color:#64748b;font-size:10.5px;font-weight:600;
+             text-transform:uppercase;letter-spacing:.1em;margin-top:6px">${node.label||'Formula'}</div>
       </div>`;
   }
   if(node.type==='image'){
@@ -771,10 +814,12 @@ function renderNode(node){
     else vStyle += `left:calc(50% + ${vdx}px);top:calc(100% + ${2+vdy}px);transform:translateX(-50%);`; // bottom
     return `
       <div style="text-align:center;position:relative;display:inline-block;${sc}">
-        <span class="sld-sym-icon" data-sym="${symKey}" data-sym-on="${node.symbolOn||''}" data-sym-off="${node.symbolOff||''}" data-dev="${node.device_id||''}" data-color="${node.color||'#0e7490'}">${svg}</span>
+        <span class="sld-sym-icon" data-sym="${symKey}" data-sym-on="${node.symbolOn||''}" data-sym-off="${node.symbolOff||''}" data-dev="${node.device_id||''}" data-devs="${(node.device_ids||[]).join(',')}" data-color="${node.color||'#0e7490'}">${svg}</span>
         ${node.label?`<div style="color:#cbd5e1;font-size:10px;font-weight:600;margin-top:1px;white-space:nowrap">${node.label}</div>`:''}
-        ${(node.device_id && node.field)?`<div class="sld-val" data-dev="${node.device_id}" data-field="${node.field}" data-decimals="${node.valDecimals ?? 'auto'}"
+        ${(node.device_id && node.field)?`<div class="sld-val" data-dev="${node.device_id}" data-devs="${(node.device_ids||[]).join(',')}" data-field="${node.field}" data-unit="${(node.unitPos&&node.unitPos!=='inline')?'':_sldUnit(node.field)}" data-decimals="${node.valDecimals ?? 'auto'}"
              style="${vStyle}">--</div>`:''}
+        ${(node.device_id && node.field && node.unitPos && node.unitPos!=='inline')
+          ? `<span class="sld-unit" style="color:${node.unitColor||node.valColor||'#b45309'};font-family:monospace;font-size:${Number(node.unitSize||10)}px;font-weight:600;z-index:2;${_sldPosCss(node.unitPos, node.unitDx, node.unitDy)}">${_sldUnit(node.field)}</span>` : ''}
       </div>`;
   }
   if(node.type==='gauge'){
@@ -968,6 +1013,7 @@ async function pollLive(){
     const s = new Set();
     (SLD.nodes || []).forEach(n => {
       if (n.device_id){ s.add(String(n.device_id)); addTag(n.device_id, n.field); }
+      if (Array.isArray(n.device_ids)) n.device_ids.forEach(d => { if(d){ s.add(String(d)); addTag(d, n.field); } });
       if (Array.isArray(n.devices)){ n.devices.forEach(d => { s.add(String(d)); devSeen.add(String(d)); }); }
       // formula tiles reference {id:field} tokens — pull those out too
       if (n.type === 'formula' && n.expr){
@@ -1056,18 +1102,38 @@ function _fv(d, field){
   let totalKw=0, onlineCount=0, totalCount=0;
   Object.values(live).forEach(d=>{ totalCount++; if(d.online){onlineCount++;} if(d.kW!=null)totalKw+=d.kW; });
 
+  // Value + chhota unit label (KW -> "14.1 kW") taake pata chale kya value hai.
+  const _setVal=(el, txt)=>{
+    const u=el.dataset.unit||'';
+    if(u && txt!=='--'){
+      el.innerHTML=_sldEsc(txt)+`<span style="font-size:.68em;font-weight:600;opacity:.75;margin-left:3px">${_sldEsc(u)}</span>`;
+    } else {
+      el.textContent=txt;
+    }
+  };
   document.querySelectorAll('.sld-val').forEach(el=>{
     const src=el.dataset.src;
     if(src==='summary'){
       const f=el.dataset.field;
-      if(f==='kW') el.textContent = fmtNum(totalKw, el.dataset.decimals);
-      else if(f==='online') el.textContent = onlineCount+'/'+totalCount;
-      else el.textContent='--';
+      if(f==='kW') _setVal(el, fmtNum(totalKw, el.dataset.decimals));
+      else if(f==='online') _setVal(el, onlineCount+'/'+totalCount);
+      else _setVal(el, '--');
       return;
     }
     const devId=el.dataset.dev, field=el.dataset.field;
+    const multi=String(el.dataset.devs||'').split(',').map(x=>x.trim()).filter(Boolean);
+    if(multi.length>1){
+      // Multi-meter link: un sab meters ka total dikhao.
+      let sum=0, any=false;
+      multi.forEach(id=>{
+        const x=_fv(live[id], field);
+        if(x!=null && !isNaN(x)){ sum+=parseFloat(x); any=true; }
+      });
+      _setVal(el, any? fmtNum(sum, el.dataset.decimals) : '--');
+      return;
+    }
     const v=_fv(live[devId], field);
-    el.textContent = (v==null)? '--' : fmtNum(v, el.dataset.decimals);
+    _setVal(el, (v==null)? '--' : fmtNum(v, el.dataset.decimals));
   });
   document.querySelectorAll('.sld-status').forEach(el=>{
     const d=live[el.dataset.dev];
@@ -1118,8 +1184,10 @@ function _fv(d, field){
       const devId = el.dataset.dev || '';
       if(!devId) return;
       const baseSym = el.dataset.sym || el.getAttribute('data-sym') || '';
-      const d = live[devId];
-      const on = !!(d && d.online);
+      const linked = String(el.dataset.devs||'').split(',').map(x=>x.trim()).filter(Boolean);
+      const ids = linked.length ? linked : [devId];
+      // Multi-meter: koi bhi meter online ho to symbol ON/closed.
+      const on = ids.some(id => { const d = live[id]; return !!(d && d.online); });
       const baseColor = el.dataset.color || '#0e7490';
       const symLib = (typeof SLD_SYMBOLS!=='undefined' ? SLD_SYMBOLS : null);
       if(!symLib) return;
@@ -1490,10 +1558,80 @@ document.addEventListener('keydown', (e)=>{
   const py=document.getElementById('ed_posY'); if(py) py.value=_selNode.y;
 });
 
+/* Field/tag ka chhota unit label (KW -> kW, L1 Volt -> V, THD -> %) */
+function _sldUnit(field){
+  const raw=String(field||'').trim();
+  const f=raw.toLowerCase();
+  if(!f) return '';
+  if(f.includes('kwh')) return 'kWh';
+  if(f.includes('kvar')) return 'kvar';
+  if(f.includes('kva')) return 'kVA';
+  if(f==='kw' || f.includes('activepower') || f.includes('active power')) return 'kW';
+  if(f==='pf' || f.includes('powerfac')) return 'PF';
+  if(f.includes('thd')) return '%';
+  if(f.includes('volt') || f==='v') return 'V';
+  if(f.includes('amp') || f==='a') return 'A';
+  if(f.includes('freq') || f==='hz') return 'Hz';
+  return raw;
+}
+
 /* ── Node property editor ────────────────────────────────────────── */
+// ed_device ab multiple ho sakta hai (symbol multi-meter link). Ye helper
+// selected device ids deta hai (khali/none entries hata kar).
+function _sldSelectedDeviceIds(){
+  const sel = document.getElementById('ed_device');
+  if(!sel) return [];
+  const opts = sel.multiple ? [...sel.selectedOptions] : [sel.options[sel.selectedIndex]];
+  return (opts||[]).map(o=>o?String(o.value||'').trim():'').filter(v=>v && v!=='undefined');
+}
+/* ── Multi-select checkbox dropdown (device links) ───────────────── */
+function sldMsToggle(ev, msId){
+  if(ev){ ev.stopPropagation(); }
+  const ms=document.getElementById(msId); if(!ms) return;
+  const willOpen=!ms.classList.contains('open');
+  document.querySelectorAll('.sld-ms.open').forEach(x=>x.classList.remove('open'));
+  if(willOpen) ms.classList.add('open');
+}
+document.addEventListener('click', (e)=>{
+  // Menu ke andar ke clicks (checkbox etc.) par menu band na karo.
+  if(e.target && e.target.closest && e.target.closest('.sld-ms')) return;
+  document.querySelectorAll('.sld-ms.open').forEach(x=>x.classList.remove('open'));
+});
+function sldMsRender(selId, msId){
+  const sel=document.getElementById(selId), list=document.getElementById(msId+'List');
+  if(!sel||!list) return;
+  const _ms=document.getElementById(msId); if(_ms) _ms.dataset.sel=selId;
+  const cur=new Set([...sel.selectedOptions].map(o=>String(o.value)));
+  list.innerHTML=[...sel.options].filter(o=>o.value!=='').map(o=>`
+    <label class="sld-ms-item">
+      <input type="checkbox" value="${_sldEsc(o.value)}" ${cur.has(String(o.value))?'checked':''}
+             onchange="sldMsCheck('${selId}','${msId}',this)">
+      <span>${_sldEsc(o.textContent)}</span>
+    </label>`).join('') || '<div class="sld-ms-empty">No meters</div>';
+  sldMsLabel(msId);
+  const q=document.getElementById(msId+'Search'); if(q) q.value='';
+}
+function sldMsCheck(selId, msId, cb){
+  const sel=document.getElementById(selId); if(!sel) return;
+  for(const o of sel.options){ if(String(o.value)===String(cb.value)) o.selected=cb.checked; }
+  sldMsLabel(msId);
+  sel.dispatchEvent(new Event('change'));
+}
+function sldMsLabel(msId){
+  const ms=document.getElementById(msId);
+  const sel=document.getElementById((ms&&ms.dataset.sel)||'ed_device');
+  const lbl=document.getElementById(msId+'Label');
+  if(sel&&lbl) lbl.textContent=[...sel.selectedOptions].filter(o=>o.value!=='').length+' selected';
+}
+function sldMsFilter(msId, q){
+  q=String(q||'').toLowerCase().trim();
+  document.querySelectorAll('#'+msId+'List .sld-ms-item').forEach(el=>{
+    el.style.display=(!q||el.textContent.toLowerCase().includes(q))?'':'none';
+  });
+}
 function sldToggleSymStateFields(){
-  const dev = document.getElementById('ed_device');
-  const hasDev = !!(dev && String(dev.value||'').trim() !== '');
+  const ids = _sldSelectedDeviceIds();
+  const hasDev = ids.length > 0;
   const single = document.getElementById('ed_symSingleWrap');
   const stateW = document.getElementById('ed_symStateWrap');
   if(single) single.style.display = hasDev ? 'none' : '';
@@ -1502,8 +1640,8 @@ function sldToggleSymStateFields(){
 }
 function sldPreviewSymState(){
   if(!_selNode || _selNode.type!=='symbol') return;
-  const hasDev = !!(document.getElementById('ed_device') && String(document.getElementById('ed_device').value||'').trim()!=='');
-  if(!hasDev) return;
+  const ids = _sldSelectedDeviceIds();
+  if(!ids.length) return;
   const mode = (document.getElementById('ed_symPreview')||{}).value || 'off';
   const offSel = document.getElementById('ed_symbolOff');
   const onSel  = document.getElementById('ed_symbolOn');
@@ -1539,19 +1677,97 @@ function openEditor(node){
           <input id="ed_valColor" type="color" class="inp w-full mt-1 h-9" value="${node.valColor||'#b45309'}"></div>
       </div>`;
   } else if(node.type==='source'){
-    const opts=_devices.map(d=>`<option value="${d.id}" ${String(d.id)===String(node.device_id)?'selected':''}>${d.name}</option>`).join('');
+    const _srcLinked = new Set((Array.isArray(node.device_ids)&&node.device_ids.length?node.device_ids:[node.device_id]).filter(x=>x!=null&&String(x).trim()!=='').map(String));
+    const opts=_devices.map(d=>`<option value="${d.id}" ${_srcLinked.has(String(d.id))?'selected':''}>${d.name}</option>`).join('');
+    const srcIcons=['⚡','🔋','☀️','🏭','🔌','⚙️','💨','🔥','🌊','🛠️'];
     html=`
-      <div><label class="text-sm text-white">Device</label>
-        <select id="ed_device" class="inp w-full mt-1" onchange="_sldLoadFieldOptions(this.value,null,'ed_field')"><option value="">— select —</option>${opts}</select></div>
+      <div><label class="text-sm text-white">Devices</label>
+        <!-- hidden native select: filtering + value loading iski selection se chalta hai -->
+        <select id="ed_device" multiple size="6" style="display:none" onchange="_sldLoadFieldOptions(this.value,null,'ed_field')"><option value="">— none —</option>${opts}</select>
+        <div class="sld-ms" id="ed_devMs">
+          <button type="button" class="sld-ms-btn inp w-full mt-1" onclick="sldMsToggle(event,'ed_devMs')">
+            <span id="ed_devMsLabel">0 selected</span><span class="sld-ms-caret">▾</span>
+          </button>
+          <div class="sld-ms-menu" id="ed_devMsMenu">
+            <input id="ed_devMsSearch" class="inp text-xs" placeholder="Search meter…" oninput="sldMsFilter('ed_devMsMenu', this.value)">
+            <div class="sld-ms-list" id="ed_devMsList"></div>
+          </div>
+        </div>
+        <div class="text-[10px] text-slate-500 mt-1">Value un sab meters ka total hoga.</div></div>
       <div><label class="text-sm text-white">Title</label>
         <input id="ed_title" class="inp w-full mt-1" value="${node.title||''}"></div>
       <div class="grid grid-cols-2 gap-3">
         <div><label class="text-sm text-white">Icon</label>
           <select id="ed_icon" class="inp w-full mt-1">
-            ${['⚡','🔋','☀️','🏭','🔌','⚙️'].map(ic=>`<option ${node.icon===ic?'selected':''}>${ic}</option>`).join('')}
+            ${srcIcons.map(ic=>`<option ${node.icon===ic?'selected':''}>${ic}</option>`).join('')}
           </select></div>
+        <div><label class="text-sm text-white">Icon Size (px)</label>
+          <input id="ed_iconSize" type="number" min="8" max="96" class="inp w-full mt-1" value="${Number(node.iconSize||20)}"></div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="text-sm text-white">Icon Color</label>
+          <input id="ed_iconColor" type="color" class="inp w-full mt-1 h-9" value="${node.iconColor||'#1e293b'}"></div>
         <div><label class="text-sm text-white">Ring Color</label>
           <input id="ed_color" type="color" class="inp w-full mt-1 h-9" value="${node.color||'#1d4ed8'}"></div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="text-sm text-white">Ring Width</label>
+          <input id="ed_srcBw" type="number" min="0" max="10" class="inp w-full mt-1" value="${node.bw!=null?node.bw:2}"></div>
+        <div><label class="text-sm text-white">Icon Box (px)</label>
+          <input id="ed_iconBox" type="number" min="20" max="120" class="inp w-full mt-1" value="${Number(node.iconBox||48)}"></div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="text-sm text-white">Icon BG</label>
+          <input id="ed_iconBg" type="color" class="inp w-full mt-1 h-9" value="${node.iconBg||'#f8fafc'}"></div>
+        <div><label class="text-sm text-white">Card BG</label>
+          <input id="ed_bgSrc" type="color" class="inp w-full mt-1 h-9" value="${node.bg||'#ffffff'}"></div>
+      </div>
+      <div class="grid grid-cols-3 gap-3">
+        <div><label class="text-sm text-white">Card Border</label>
+          <input id="ed_cardBorder" type="color" class="inp w-full mt-1 h-9" value="${node.cardBorder||'#cbd5e1'}"></div>
+        <div><label class="text-sm text-white">Border Width</label>
+          <input id="ed_cardBw" type="number" min="0" max="12" class="inp w-full mt-1" value="${node.cardBw!=null?node.cardBw:0}"></div>
+        <div><label class="text-sm text-white">Radius (px)</label>
+          <input id="ed_cardRadius" type="number" min="0" max="60" class="inp w-full mt-1" value="${node.cardRadius!=null?node.cardRadius:10}"></div>
+        <div><label class="text-sm text-white">Card Width (px)</label>
+          <input id="ed_cardW" type="number" min="40" max="400" class="inp w-full mt-1" value="${node.cardW!=null?node.cardW:96}"></div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="text-sm text-white">Title Size (px)</label>
+          <input id="ed_titleSize" type="number" min="6" max="48" class="inp w-full mt-1" value="${Number(node.titleSize||10)}"></div>
+        <div><label class="text-sm text-white">Title Color</label>
+          <input id="ed_titleColor" type="color" class="inp w-full mt-1 h-9" value="${node.titleColor||'#0f1729'}"></div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="text-sm text-white">Value Size (px)</label>
+          <input id="ed_valSizeSrc" type="number" min="8" max="72" class="inp w-full mt-1" value="${Number(node.valSize||13)}"></div>
+        <div><label class="text-sm text-white">Value Color</label>
+          <input id="ed_valColorSrc" type="color" class="inp w-full mt-1 h-9" value="${node.valColor||'#b45309'}"></div>
+      </div>
+      <div><label class="text-sm text-white">Value decimals</label>
+        <select id="ed_valDecSrc" class="inp w-full mt-1">
+          ${[['auto','Auto (default)'],['0','0'],['1','1 (0.0)'],['2','2 (0.00)'],['3','3 (0.000)']].map(([v,l])=>`<option value="${v}" ${String(node.valDecimals??'auto')===v?'selected':''}>${l}</option>`).join('')}
+        </select></div>
+      <div class="p-2 rounded-lg" style="background:#f8fafc;border:1px solid #e2e8f0">
+        <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-2">Unit / sign position</div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="text-[11px] text-slate-500">Position</label>
+            <select id="ed_unitPos" class="inp w-full mt-1 text-xs">
+              ${[['inline','With value'],['top','Above'],['bottom','Below'],['left','Left'],['right','Right']].map(([v,l])=>`<option value="${v}" ${(node.unitPos||'inline')===v?'selected':''}>${l}</option>`).join('')}
+            </select>
+          </div>
+          <div><label class="text-[11px] text-slate-500">X offset</label>
+            <input id="ed_unitDx" type="number" class="inp w-full mt-1 text-xs" value="${Number(node.unitDx||0)}"></div>
+          <div><label class="text-[11px] text-slate-500">Y offset</label>
+            <input id="ed_unitDy" type="number" class="inp w-full mt-1 text-xs" value="${Number(node.unitDy||0)}"></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2 mt-2">
+          <div><label class="text-[11px] text-slate-500">Unit size (px)</label>
+            <input id="ed_unitSize" type="number" min="6" max="40" class="inp w-full mt-1 text-xs" value="${Number(node.unitSize||10)}"></div>
+          <div><label class="text-[11px] text-slate-500">Unit color</label>
+            <input id="ed_unitColor" type="color" class="inp w-full mt-1 h-9" value="${node.unitColor||node.valColor||'#b45309'}"></div>
+        </div>
       </div>
       <div><label class="text-sm text-white">Value</label>
         <select id="ed_field" class="inp w-full mt-1">
@@ -1559,7 +1775,9 @@ function openEditor(node){
         </select></div>`;
   } else if(node.type==='symbol'){
     const symOpts=(sel)=>Object.keys(SLD_SYMBOLS).map(k=>`<option value="${k}" ${sel===k?'selected':''}>${SLD_SYMBOLS[k].name}</option>`).join('');
-    const devOpts=_devices.map(d=>`<option value="${d.id}" ${String(d.id)===String(node.device_id)?'selected':''}>${d.name}</option>`).join('');
+    const _linkedIds = new Set((Array.isArray(node.device_ids)&&node.device_ids.length?node.device_ids:[node.device_id]).filter(x=>x!=null&&String(x).trim()!=='').map(String));
+    const _devLabel = d=>`${d.name||('Device '+d.id)}${d.department? ' — '+d.department : ''}`;
+    const devOptsMulti=_devices.map(d=>`<option value="${d.id}" ${_linkedIds.has(String(d.id))?'selected':''}>${_devLabel(d)}</option>`).join('');
     const hasDev = !!(node.device_id && String(node.device_id).trim()!=='');
     const offSym = node.symbolOff || node.symbol || 'switch';
     const onSym  = node.symbolOn  || node.symbol || 'switch';
@@ -1595,8 +1813,18 @@ function openEditor(node){
         <input id="ed_color" type="color" class="inp w-full mt-1 h-9" value="${node.color||'#0e7490'}"></div>
       <div><label class="text-sm text-white">Label (optional)</label>
         <input id="ed_label" class="inp w-full mt-1" value="${node.label||''}"></div>
-      <div><label class="text-sm text-white">Linked Device (optional, shows live value)</label>
-        <select id="ed_device" class="inp w-full mt-1" onchange="_sldLoadFieldOptions(this.value,null,'ed_field'); sldToggleSymStateFields()"><option value="">— none —</option>${devOpts}</select></div>
+      <div><label class="text-sm text-white">Linked Devices</label>
+        <select id="ed_device" multiple size="6" style="display:none" onchange="_sldLoadFieldOptions(this.value,null,'ed_field'); sldToggleSymStateFields()"><option value="">— none —</option>${devOptsMulti}</select>
+        <div class="sld-ms" id="ed_symMs">
+          <button type="button" class="sld-ms-btn inp w-full mt-1" onclick="sldMsToggle(event,'ed_symMs')">
+            <span id="ed_symMsLabel">0 selected</span><span class="sld-ms-caret">▾</span>
+          </button>
+          <div class="sld-ms-menu" id="ed_symMsMenu">
+            <input id="ed_symMsSearch" class="inp text-xs" placeholder="Search meter…" oninput="sldMsFilter('ed_symMsMenu', this.value)">
+            <div class="sld-ms-list" id="ed_symMsList"></div>
+          </div>
+        </div>
+        <div class="text-[10px] text-slate-500 mt-1">Value un sab meters ka total hoga; state kisi bhi meter ke online hone par ON.</div></div>
       <div><label class="text-sm text-white">Value field</label>
         <select id="ed_field" class="inp w-full mt-1">
           <option value="">Loading tags…</option>
@@ -1632,6 +1860,27 @@ function openEditor(node){
         <select id="ed_valDecimals" class="inp w-full mt-1 text-xs">
           ${[['auto','Auto (default)'],['0','0'],['1','1 (0.0)'],['2','2 (0.00)'],['3','3 (0.000)']].map(([v,l])=>`<option value="${v}" ${String(node.valDecimals??'auto')===v?'selected':''}>${l}</option>`).join('')}
         </select>
+      </div>
+      <div class="p-2 rounded-lg" style="background:#f8fafc;border:1px solid #e2e8f0">
+        <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-2">Unit / sign position</div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="text-[11px] text-slate-500">Position</label>
+            <select id="ed_unitPos" class="inp w-full mt-1 text-xs">
+              ${[['inline','With value'],['top','Above'],['bottom','Below'],['left','Left'],['right','Right']].map(([v,l])=>`<option value="${v}" ${(node.unitPos||'inline')===v?'selected':''}>${l}</option>`).join('')}
+            </select>
+          </div>
+          <div><label class="text-[11px] text-slate-500">X offset</label>
+            <input id="ed_unitDx" type="number" class="inp w-full mt-1 text-xs" value="${Number(node.unitDx||0)}"></div>
+          <div><label class="text-[11px] text-slate-500">Y offset</label>
+            <input id="ed_unitDy" type="number" class="inp w-full mt-1 text-xs" value="${Number(node.unitDy||0)}"></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2 mt-2">
+          <div><label class="text-[11px] text-slate-500">Unit size (px)</label>
+            <input id="ed_unitSize" type="number" min="6" max="40" class="inp w-full mt-1 text-xs" value="${Number(node.unitSize||10)}"></div>
+          <div><label class="text-[11px] text-slate-500">Unit color</label>
+            <input id="ed_unitColor" type="color" class="inp w-full mt-1 h-9" value="${node.unitColor||node.valColor||'#b45309'}"></div>
+        </div>
       </div>`;
   } else if(node.type==='breaker'){
     const opts=_devices.map(d=>`<option value="${d.id}" ${String(d.id)===String(node.device_id)?'selected':''}>${d.name}</option>`).join('');
@@ -1933,6 +2182,8 @@ function openEditor(node){
     </div>`;
 
   box.innerHTML=html;
+  if(document.getElementById('ed_devMsList')) sldMsRender('ed_device','ed_devMs');
+  if(document.getElementById('ed_symMsList')) sldMsRender('ed_device','ed_symMs');
   // Setup plant/department/device filters for any device selector in this editor.
   sldInitDeviceFilters(node);
   // Populate "Value to display" dropdown with the selected device's real tags
@@ -1989,12 +2240,18 @@ function sldApplyDeviceFilters(){
   });
   // Rebuild ed_device (keeps first empty/none option).
   _sldRebuildDeviceSelect('ed_device', filtered);
+  if(document.getElementById('ed_devMsList')) sldMsRender('ed_device','ed_devMs');
+  if(document.getElementById('ed_symMsList')) sldMsRender('ed_device','ed_symMs');
   // Rebuild formula device picker (no none option).
   _sldRebuildDeviceSelect('fb_dev', filtered, {keepFirst:false, noneLabel:null});
 }
 function _sldRebuildDeviceSelect(id, devices, opts){
   const sel=document.getElementById(id); if(!sel) return;
   const keepFirst = !(opts && opts.keepFirst===false);
+  // Multi-select (symbol multi-meter link) me SAARE selected options bachao.
+  const curSet = sel.multiple
+    ? new Set([...sel.selectedOptions].map(o=>String(o.value)))
+    : new Set([String(sel.value)]);
   const cur = sel.value;
   let firstHtml='';
   if(keepFirst){
@@ -2008,7 +2265,7 @@ function _sldRebuildDeviceSelect(id, devices, opts){
   }
   const optsHtml = devices.map(dev=>{
     const label = `${dev.name||('Device '+dev.id)}${dev.department? ' — '+dev.department : ''}`;
-    return `<option value="${dev.id}" ${String(dev.id)===String(cur)?'selected':''}>${_sldEsc(label)}</option>`;
+    return `<option value="${dev.id}" ${curSet.has(String(dev.id))?'selected':''}>${_sldEsc(label)}</option>`;
   }).join('');
   sel.innerHTML = firstHtml + optsHtml;
   // If current selection was filtered out, keep it visible so user doesn't lose it accidentally.
@@ -2058,11 +2315,37 @@ function sldApplyEditor(){
     n.valColor=g('ed_valColor').value;
     if(g('ed_bg')) n.bg=g('ed_bg').value;
   } else if(n.type==='source'){
-    n.device_id=g('ed_device').value; n.title=g('ed_title').value.trim();
+    const _srcIds=_sldSelectedDeviceIds();
+    n.device_ids=_srcIds;
+    n.device_id=_srcIds[0]||'';
+    n.title=g('ed_title').value.trim();
     n.icon=g('ed_icon').value; n.color=g('ed_color').value; n.field=g('ed_field').value;
+    if(g('ed_iconSize'))   n.iconSize  = parseFloat(g('ed_iconSize').value)||20;
+    if(g('ed_iconColor'))  n.iconColor = g('ed_iconColor').value;
+    if(g('ed_srcBw'))      n.bw        = (g('ed_srcBw').value===''? null : (parseFloat(g('ed_srcBw').value)||0));
+    if(g('ed_iconBox'))    n.iconBox   = parseFloat(g('ed_iconBox').value)||48;
+    if(g('ed_iconBg'))     n.iconBg    = g('ed_iconBg').value;
+    if(g('ed_bgSrc'))      n.bg        = g('ed_bgSrc').value;
+    if(g('ed_titleSize'))  n.titleSize = parseFloat(g('ed_titleSize').value)||10;
+    if(g('ed_titleColor')) n.titleColor= g('ed_titleColor').value;
+    if(g('ed_valSizeSrc')) n.valSize   = parseFloat(g('ed_valSizeSrc').value)||13;
+    if(g('ed_valColorSrc'))n.valColor  = g('ed_valColorSrc').value;
+    if(g('ed_valDecSrc'))  n.valDecimals = g('ed_valDecSrc').value;
+    if(g('ed_unitPos'))    n.unitPos   = g('ed_unitPos').value;
+    if(g('ed_unitDx'))     n.unitDx    = parseFloat(g('ed_unitDx').value)||0;
+    if(g('ed_unitDy'))     n.unitDy    = parseFloat(g('ed_unitDy').value)||0;
+    if(g('ed_unitSize'))   n.unitSize  = parseFloat(g('ed_unitSize').value)||10;
+    if(g('ed_unitColor'))  n.unitColor = g('ed_unitColor').value;
+    if(g('ed_cardBorder')) n.cardBorder = g('ed_cardBorder').value;
+    if(g('ed_cardBw'))     n.cardBw     = parseFloat(g('ed_cardBw').value)||0;
+    if(g('ed_cardRadius')) n.cardRadius = parseFloat(g('ed_cardRadius').value)||0;
+    if(g('ed_cardW'))      n.cardW      = parseFloat(g('ed_cardW').value)||96;
   } else if(n.type==='symbol'){
     n.color=g('ed_color').value;
-    n.label=g('ed_label').value.trim(); n.device_id=g('ed_device').value;
+    n.label=g('ed_label').value.trim();
+    const _ids=_sldSelectedDeviceIds();
+    n.device_ids=_ids;
+    n.device_id=_ids[0]||'';
     n.field=g('ed_field').value;
     n.valPos = g('ed_valPos') ? g('ed_valPos').value : (n.valPos || 'bottom');
     n.valDx = g('ed_valDx') ? (parseFloat(g('ed_valDx').value)||0) : (n.valDx||0);
@@ -2070,6 +2353,11 @@ function sldApplyEditor(){
     n.valColor = g('ed_valColorSym') ? g('ed_valColorSym').value : (n.valColor || '#b45309');
     n.valSize = g('ed_valSize') ? (parseFloat(g('ed_valSize').value)||12) : (n.valSize||12);
     n.valDecimals = g('ed_valDecimals') ? g('ed_valDecimals').value : (n.valDecimals ?? 'auto');
+    if(g('ed_unitPos'))   n.unitPos   = g('ed_unitPos').value;
+    if(g('ed_unitDx'))    n.unitDx    = parseFloat(g('ed_unitDx').value)||0;
+    if(g('ed_unitDy'))    n.unitDy    = parseFloat(g('ed_unitDy').value)||0;
+    if(g('ed_unitSize'))  n.unitSize  = parseFloat(g('ed_unitSize').value)||10;
+    if(g('ed_unitColor')) n.unitColor = g('ed_unitColor').value;
     const hasDev = !!(n.device_id && String(n.device_id).trim()!=='');
     if(hasDev && g('ed_symbolOff') && g('ed_symbolOn')){
       n.symbolOff = g('ed_symbolOff').value || n.symbol || 'switch';

@@ -753,6 +753,23 @@ select.inp:hover{
 @keyframes dtpulse{0%,100%{box-shadow:0 0 0 3px rgba(4,120,87,.2)}
   50%{box-shadow:0 0 0 5px rgba(4,120,87,.05)}}
 
+
+/* ── SLD editor: multi-select checkbox dropdown ─────────────────── */
+.sld-ms{position:relative}
+.sld-ms-btn{display:flex;align-items:center;justify-content:space-between;gap:8px;
+  cursor:pointer;text-align:left;font-size:12px;color:#0f1729;background:#fff}
+.sld-ms-caret{color:#64748b;font-size:10px;flex:none}
+.sld-ms-menu{display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:70;
+  background:#fff;border:1px solid #dde3ec;border-radius:10px;
+  box-shadow:0 12px 28px -12px rgba(15,23,41,.35);padding:8px}
+.sld-ms.open .sld-ms-menu{display:block}
+.sld-ms-list{max-height:200px;overflow:auto;margin-top:6px}
+.sld-ms-item{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;
+  font-size:12px;color:#1e293b;cursor:pointer}
+.sld-ms-item:hover{background:#f1f5f9}
+.sld-ms-item input{accent-color:#f59e0b;width:15px;height:15px;flex:none}
+.sld-ms-empty{font-size:11px;color:#94a3b8;padding:6px 8px}
+
 /* SLD interactive: current-flow animation on energized wires.
    sld.js bhi ye keyframes inject karta hai (stale CSS ke against). */
 @keyframes sldFlow{0%{background-position:0 0}100%{background-position:24px 24px}}
